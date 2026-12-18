@@ -327,6 +327,82 @@ static int check_dense_backward_known_answer(void) {
 }
 
 /**
+ * Computes, by central differences, the gradient of the sum of the outputs
+ * over each value of the input; the layer is the test's fixed 4-input,
+ * 3-output layer.
+ *
+ * @param struct dense_layer *layer
+ *   The dense layer.
+ * @param const double *input
+ *   The input vector, four features.
+ * @param double *numeric_d_input
+ *   The output, four gradient values.
+ */
+static void dense_numeric_d_input(struct dense_layer *layer, const double *input, double *numeric_d_input) {
+  for (int i = 0; i < 4; i++) {
+    double perturbed_input[4];
+    for (int k = 0; k < 4; k++) {
+      perturbed_input[k] = input[k];
+    }
+    perturbed_input[i] = input[i] + DENSE_TEST_FD_STEP;
+    double above = dense_sum_objective(layer, perturbed_input);
+    perturbed_input[i] = input[i] - DENSE_TEST_FD_STEP;
+    double below = dense_sum_objective(layer, perturbed_input);
+    numeric_d_input[i] = (above - below) / (2.0 * DENSE_TEST_FD_STEP);
+  }
+}
+
+/**
+ * Computes, by central differences, the gradient of the sum of the outputs
+ * over each weight, perturbing and restoring it; the layer is the test's
+ * fixed 4-input, 3-output layer.
+ *
+ * @param struct dense_layer *layer
+ *   The dense layer.
+ * @param const double *input
+ *   The input vector, four features.
+ * @param double *numeric_d_weight
+ *   The output, twelve gradient values.
+ */
+static void dense_numeric_d_weight(struct dense_layer *layer, const double *input, double *numeric_d_weight) {
+  double *weights = dense_layer_weights(layer);
+  for (int k = 0; k < 12; k++) {
+    double original = weights[k];
+    weights[k] = original + DENSE_TEST_FD_STEP;
+    double above = dense_sum_objective(layer, input);
+    weights[k] = original - DENSE_TEST_FD_STEP;
+    double below = dense_sum_objective(layer, input);
+    weights[k] = original;
+    numeric_d_weight[k] = (above - below) / (2.0 * DENSE_TEST_FD_STEP);
+  }
+}
+
+/**
+ * Computes, by central differences, the gradient of the sum of the outputs
+ * over each bias value, perturbing and restoring it; the layer is the
+ * test's fixed 4-input, 3-output layer.
+ *
+ * @param struct dense_layer *layer
+ *   The dense layer.
+ * @param const double *input
+ *   The input vector, four features.
+ * @param double *numeric_d_bias
+ *   The output, three gradient values.
+ */
+static void dense_numeric_d_bias(struct dense_layer *layer, const double *input, double *numeric_d_bias) {
+  double *bias = dense_layer_bias(layer);
+  for (int j = 0; j < 3; j++) {
+    double original = bias[j];
+    bias[j] = original + DENSE_TEST_FD_STEP;
+    double above = dense_sum_objective(layer, input);
+    bias[j] = original - DENSE_TEST_FD_STEP;
+    double below = dense_sum_objective(layer, input);
+    bias[j] = original;
+    numeric_d_bias[j] = (above - below) / (2.0 * DENSE_TEST_FD_STEP);
+  }
+}
+
+/**
  * Checks the backward pass against finite differences of the sum of the
  * outputs, on a layer whose weights come from a stub generator.
  *
@@ -366,45 +442,17 @@ static int check_dense_backward_finite_difference(void) {
 
   // Central differences of the objective over each input value.
   double numeric_d_input[4];
-  for (int i = 0; i < 4; i++) {
-    double perturbed_input[4];
-    for (int k = 0; k < 4; k++) {
-      perturbed_input[k] = input[k];
-    }
-    perturbed_input[i] = input[i] + DENSE_TEST_FD_STEP;
-    double above = dense_sum_objective(layer, perturbed_input);
-    perturbed_input[i] = input[i] - DENSE_TEST_FD_STEP;
-    double below = dense_sum_objective(layer, perturbed_input);
-    numeric_d_input[i] = (above - below) / (2.0 * DENSE_TEST_FD_STEP);
-  }
+  dense_numeric_d_input(layer, input, numeric_d_input);
   failures += unit_test_array("dense: d_input matches finite differences", d_input, numeric_d_input, 4, DENSE_TEST_TOLERANCE_FD);
 
   // Central differences over each weight, perturbing and restoring it.
-  double *weights = dense_layer_weights(layer);
   double numeric_d_weight[12];
-  for (int k = 0; k < 12; k++) {
-    double original = weights[k];
-    weights[k] = original + DENSE_TEST_FD_STEP;
-    double above = dense_sum_objective(layer, input);
-    weights[k] = original - DENSE_TEST_FD_STEP;
-    double below = dense_sum_objective(layer, input);
-    weights[k] = original;
-    numeric_d_weight[k] = (above - below) / (2.0 * DENSE_TEST_FD_STEP);
-  }
+  dense_numeric_d_weight(layer, input, numeric_d_weight);
   failures += unit_test_array("dense: d_weight matches finite differences", d_weight, numeric_d_weight, 12, DENSE_TEST_TOLERANCE_FD);
 
   // Central differences over each bias value.
-  double *bias = dense_layer_bias(layer);
   double numeric_d_bias[3];
-  for (int j = 0; j < 3; j++) {
-    double original = bias[j];
-    bias[j] = original + DENSE_TEST_FD_STEP;
-    double above = dense_sum_objective(layer, input);
-    bias[j] = original - DENSE_TEST_FD_STEP;
-    double below = dense_sum_objective(layer, input);
-    bias[j] = original;
-    numeric_d_bias[j] = (above - below) / (2.0 * DENSE_TEST_FD_STEP);
-  }
+  dense_numeric_d_bias(layer, input, numeric_d_bias);
   failures += unit_test_array("dense: d_bias matches finite differences", d_bias, numeric_d_bias, 3, DENSE_TEST_TOLERANCE_FD);
 
   dense_layer_destroy(layer);
@@ -871,6 +919,76 @@ static int check_dense_determinism(void) {
 }
 
 /**
+ * Checks that a NULL layer has no storage, and that the functions that take
+ * a layer refuse it: the weights and bias accessors give no storage, and
+ * the init fails.
+ *
+ * @return int
+ *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
+ */
+static int check_dense_null_layer(void) {
+  int failures = 0;
+
+  // The weights accessor gives no storage for a NULL layer.
+  if (dense_layer_weights(NULL) != NULL) {
+    printf("dense: weights(NULL) gives no storage\n  Result:   Test Failed\n\n");
+    failures = failures + 1;
+  } else {
+    printf("dense: weights(NULL) gives no storage\n  Result:   Test Passed\n\n");
+  }
+
+  // The bias accessor gives no storage for a NULL layer.
+  if (dense_layer_bias(NULL) != NULL) {
+    printf("dense: bias(NULL) gives no storage\n  Result:   Test Failed\n\n");
+    failures = failures + 1;
+  } else {
+    printf("dense: bias(NULL) gives no storage\n  Result:   Test Passed\n\n");
+  }
+
+  // The init refuses a NULL layer.
+  if (dense_layer_init(NULL, unit_test_stub_uniform, NULL) != 1) {
+    printf("dense: init(NULL) fails\n  Result:   Test Failed\n\n");
+    failures = failures + 1;
+  } else {
+    printf("dense: init(NULL) fails\n  Result:   Test Passed\n\n");
+  }
+
+  if (failures > 0) {
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
+}
+
+/**
+ * Checks that the 1x1 layer, the smallest shape, computes its one value.
+ *
+ * @return int
+ *   Returns EXIT_SUCCESS if the check passes, otherwise EXIT_FAILURE.
+ */
+static int check_dense_smallest_layer(void) {
+  // The 1x1 layer, the smallest shape, computes one value.
+  struct dense_layer *smallest = dense_layer_create(1, 1);
+  if (smallest == NULL) {
+    fprintf(stderr, "Error: the test could not create the 1x1 dense layer.\n");
+    return EXIT_FAILURE;
+  }
+  double *smallest_weights = dense_layer_weights(smallest);
+  smallest_weights[0] = 0.7;
+  const double smallest_input[] = {-2.0};
+  double smallest_output[1];
+  dense_layer_forward(smallest, smallest_input, smallest_output);
+  // Hand-computed: y = 0.7 * (-2) = -1.4, the bias being zero.
+  const double expected_smallest[] = {-1.4};
+  int failures = unit_test_array("dense: the 1x1 layer computes its one value", smallest_output, expected_smallest, 1, DENSE_TEST_TOLERANCE_KNOWN);
+
+  dense_layer_destroy(smallest);
+  if (failures > 0) {
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
+}
+
+/**
  * Checks the argument validation of the functions that take pointers.
  *
  * @return int
@@ -880,24 +998,7 @@ static int check_dense_argument_validation(void) {
   int failures = 0;
 
   // A NULL layer has no storage, and no function works on it.
-  if (dense_layer_weights(NULL) != NULL) {
-    printf("dense: weights(NULL) gives no storage\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dense: weights(NULL) gives no storage\n  Result:   Test Passed\n\n");
-  }
-  if (dense_layer_bias(NULL) != NULL) {
-    printf("dense: bias(NULL) gives no storage\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dense: bias(NULL) gives no storage\n  Result:   Test Passed\n\n");
-  }
-  if (dense_layer_init(NULL, unit_test_stub_uniform, NULL) != 1) {
-    printf("dense: init(NULL) fails\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dense: init(NULL) fails\n  Result:   Test Passed\n\n");
-  }
+  failures += check_dense_null_layer();
 
   // A real layer refuses a NULL argument anywhere.
   struct dense_layer *layer = dense_layer_create(2, 2);
@@ -918,24 +1019,11 @@ static int check_dense_argument_validation(void) {
     failures = failures + 1;
   }
 
-  // A 1x1 layer, the smallest shape, computes one value.
-  struct dense_layer *smallest = dense_layer_create(1, 1);
-  if (smallest == NULL) {
-    fprintf(stderr, "Error: the test could not create the 1x1 dense layer.\n");
-    dense_layer_destroy(layer);
-    return EXIT_FAILURE;
-  }
-  double *smallest_weights = dense_layer_weights(smallest);
-  smallest_weights[0] = 0.7;
-  const double smallest_input[] = {-2.0};
-  double smallest_output[1];
-  dense_layer_forward(smallest, smallest_input, smallest_output);
-  // Hand-computed: y = 0.7 * (-2) = -1.4, the bias being zero.
-  const double expected_smallest[] = {-1.4};
-  failures += unit_test_array("dense: the 1x1 layer computes its one value", smallest_output, expected_smallest, 1, DENSE_TEST_TOLERANCE_KNOWN);
-
-  dense_layer_destroy(smallest);
   dense_layer_destroy(layer);
+
+  // A 1x1 layer, the smallest shape, computes one value.
+  failures += check_dense_smallest_layer();
+
   if (failures > 0) {
     return EXIT_FAILURE;
   }
