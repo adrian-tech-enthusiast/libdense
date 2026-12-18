@@ -298,6 +298,16 @@ static int check_dense_backward_known_answer(void) {
   double d_input[3];
   double d_weight[6];
   double d_bias[2];
+  // The gradient buffers start at 99.0, a value no expected result can take, so a pass that added to them instead of overwriting them would fail.
+  for (int i = 0; i < 3; i++) {
+    d_input[i] = 99.0;
+  }
+  for (int i = 0; i < 6; i++) {
+    d_weight[i] = 99.0;
+  }
+  for (int i = 0; i < 2; i++) {
+    d_bias[i] = 99.0;
+  }
   if (dense_layer_backward(layer, input, d_output, d_input, d_weight, d_bias) != 0) {
     fprintf(stderr, "Error: the backward pass failed in the test.\n");
     dense_layer_destroy(layer);
@@ -533,6 +543,16 @@ static int check_dense_backward_rows_known_answer(void) {
   double d_input[6];
   double d_weight[6];
   double d_bias[2];
+  // The gradient buffers start at 99.0, a value no expected result can take, so a pass that added to them instead of overwriting them would fail.
+  for (int i = 0; i < 6; i++) {
+    d_input[i] = 99.0;
+  }
+  for (int i = 0; i < 6; i++) {
+    d_weight[i] = 99.0;
+  }
+  for (int i = 0; i < 2; i++) {
+    d_bias[i] = 99.0;
+  }
   if (dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, d_bias, 2) != 0) {
     fprintf(stderr, "Error: the rows backward pass failed in the test.\n");
     dense_layer_destroy(layer);
