@@ -14,6 +14,14 @@ struct dense_layer *dense_layer_create(int in_features, int out_features) {
     return NULL;
   }
 
+  // The weights must fit the address space. The check runs before the
+  // product: on a 32-bit size_t, the product could wrap before any check
+  // sees it. Both dimensions are positive by now, so the division is safe.
+  if ((size_t)in_features > SIZE_MAX / sizeof(double) / (size_t)out_features) {
+    fprintf(stderr, "Error: the dense layer would need more memory than addressable.\n");
+    return NULL;
+  }
+
   // Allocate the layer object.
   struct dense_layer *layer = (struct dense_layer *)malloc(sizeof(struct dense_layer));
   if (layer == NULL) {
@@ -21,13 +29,8 @@ struct dense_layer *dense_layer_create(int in_features, int out_features) {
     return NULL;
   }
 
-  // The number of weight values, checked against the allocation size limit.
+  // The number of weight values, row-major.
   size_t weight_count = (size_t)out_features * (size_t)in_features;
-  if (weight_count > SIZE_MAX / sizeof(double)) {
-    fprintf(stderr, "Error: the dense layer would need more memory than addressable.\n");
-    free(layer);
-    return NULL;
-  }
 
   // Allocate the weights and the bias.
   layer->weights = (double *)malloc(weight_count * sizeof(double));

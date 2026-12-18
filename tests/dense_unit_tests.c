@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <limits.h>
 #include "../include/dense.h"
 #include "unit_test_callbacks.h"
 #include "unit_test_generators.h"
@@ -133,6 +134,9 @@ static int check_dense_create_validation(void) {
   failures += check_dense_create_rejected(0, 2, "a zero in_features");
   failures += check_dense_create_rejected(2, 0, "a zero out_features");
   failures += check_dense_create_rejected(-3, 2, "a negative in_features");
+
+  // A layer too large to address is refused before any allocation.
+  failures += check_dense_create_rejected(INT_MAX, INT_MAX, "a layer too large to address");
 
   // Destroying NULL does nothing and must not crash.
   dense_layer_destroy(NULL);
