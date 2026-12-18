@@ -1,0 +1,72 @@
+name: Unit Testing
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CI_BRANCH: ${{ github.head_ref || github.ref_name }}
+  BASE_BRANCH: ${{ github.base_ref }}
+  PR_NUMBER: ${{ github.event.number }}
+
+jobs:
+  build:
+    name: Run Unit Testing
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set ownership
+        run: |
+          chown -R $(id -u):$(id -g) $PWD
+
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Build and run Unit Testing
+        run: |
+          .github/build.sh
+
+  sanitizer:
+    name: Run Unit Testing under the Sanitizers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Build and run Unit Testing under the Sanitizers
+        run: |
+          .github/sanitizer.sh
+
+  valgrind:
+    name: Run Unit Testing under Valgrind
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Install Valgrind
+        run: |
+          sudo apt-get update;
+          sudo apt-get install -y valgrind;
+
+      - name: Build and run Unit Testing under Valgrind
+        run: |
+          .github/valgrind.sh
+
+  analyzer:
+    name: Run the Static Analyzer
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Build with the Static Analyzer
+        run: |
+          .github/analyzer.sh
