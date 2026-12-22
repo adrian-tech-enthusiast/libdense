@@ -15,7 +15,7 @@
 # Environment:
 #   C_LIBRARY_CI_PATH  a local copy of c-library-ci to use instead
 
-COMMIT='979d89792841132aa3c9eb11218ba47b722d111f';   # c-library-ci v1.0.1; the two workflows name the same one.
+COMMIT='4fda9757dcff347fbed8d9b8da2e7c84e6afe895';   # c-library-ci v1.3.0; the two workflows name the same one.
 REPOSITORY='https://github.com/adrian-tech-enthusiast/c-library-ci.git';
 FETCH_ATTEMPTS=3;   # The tries: a short network fault must not fail a job.
 
