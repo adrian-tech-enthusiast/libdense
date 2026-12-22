@@ -8,65 +8,23 @@ on:
     branches:
       - main
 
-defaults:
-  run:
-    shell: bash
-
-env:
-  CI_BRANCH: ${{ github.head_ref || github.ref_name }}
-  BASE_BRANCH: ${{ github.base_ref }}
-  PR_NUMBER: ${{ github.event.number }}
+permissions:
+  contents: read
 
 jobs:
-  build:
+  checks:
+    name: Checks
+    uses: adrian-tech-enthusiast/c-library-ci/.github/workflows/checks.yml@0d3b53c2dfddfc9baf23d3ce506a5d915fc7d431  # v1.0.0
+
+  # The one check a rule on main waits for: a job of its own, because GitHub
+  # shows the shared ones under other names. Without always(), a failed check
+  # would skip it, and GitHub counts a skipped job as passed.
+  required:
     name: Run Unit Testing
+    needs: checks
+    if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Set ownership
+      - name: Fail unless every check passed
         run: |
-          chown -R $(id -u):$(id -g) $PWD
-
-      - name: Checkout Repo
-        uses: actions/checkout@v4
-
-      - name: Build and run Unit Testing
-        run: |
-          .github/build.sh
-
-  sanitizer:
-    name: Run Unit Testing under the Sanitizers
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v4
-
-      - name: Build and run Unit Testing under the Sanitizers
-        run: |
-          .github/sanitizer.sh
-
-  valgrind:
-    name: Run Unit Testing under Valgrind
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v4
-
-      - name: Install Valgrind
-        run: |
-          sudo apt-get update;
-          sudo apt-get install -y valgrind;
-
-      - name: Build and run Unit Testing under Valgrind
-        run: |
-          .github/valgrind.sh
-
-  analyzer:
-    name: Run the Static Analyzer
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v4
-
-      - name: Build with the Static Analyzer
-        run: |
-          .github/analyzer.sh
+          test "${{ needs.checks.result }}" = "success";
