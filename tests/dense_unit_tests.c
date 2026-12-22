@@ -7,19 +7,25 @@
 #include "unit_test_generators.h"
 #include "dense_unit_tests.h"
 
-// The tolerances of the checks: known answers agree to the last bits the
-// hand-computed expression and the code can, finite differences carry their
-// own step error.
+/**
+ * The tolerances of the checks: known answers agree to the last bits the
+ * hand-computed expression and the code can, finite differences carry their
+ * own step error.
+ */
 #define DENSE_TEST_TOLERANCE_KNOWN 1e-13
 #define DENSE_TEST_TOLERANCE_FD 1e-6
 
-// The central-difference step of the finite-difference gradient check: small
-// enough that the step error (O(step^2)) stays far below the tolerance, large
-// enough that rounding (O(machine epsilon / step)) stays below it too.
+/**
+ * The central-difference step of the finite-difference gradient check: small
+ * enough that the step error (O(step^2)) stays far below the tolerance, large
+ * enough that rounding (O(machine epsilon / step)) stays below it too.
+ */
 #define DENSE_TEST_FD_STEP 1e-6
 
-// The largest output the finite-difference helper buffers; every shape the
-// checks use stays far below it.
+/**
+ * The largest output the finite-difference helper buffers; every shape the
+ * checks use stays far below it.
+ */
 #define DENSE_TEST_MAX_OUTPUT 16
 
 /**
