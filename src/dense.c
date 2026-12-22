@@ -4,9 +4,7 @@
 #include <math.h>
 #include "../include/dense.h"
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 struct dense_layer *dense_layer_create(int in_features, int out_features) {
   // Validate the dimensions: a layer maps positive-size vectors.
   if (in_features <= 0 || out_features <= 0) {
@@ -23,7 +21,7 @@ struct dense_layer *dense_layer_create(int in_features, int out_features) {
   }
 
   // Allocate the layer object.
-  struct dense_layer *layer = (struct dense_layer *)malloc(sizeof(struct dense_layer));
+  struct dense_layer *layer = malloc(sizeof(struct dense_layer));
   if (layer == NULL) {
     fprintf(stderr, "Error: could not allocate the dense layer.\n");
     return NULL;
@@ -33,8 +31,8 @@ struct dense_layer *dense_layer_create(int in_features, int out_features) {
   size_t weight_count = (size_t)out_features * (size_t)in_features;
 
   // Allocate the weights and the bias.
-  layer->weights = (double *)malloc(weight_count * sizeof(double));
-  layer->bias = (double *)malloc((size_t)out_features * sizeof(double));
+  layer->weights = malloc(weight_count * sizeof(double));
+  layer->bias = malloc((size_t)out_features * sizeof(double));
   if (layer->weights == NULL || layer->bias == NULL) {
     fprintf(stderr, "Error: could not allocate the dense layer's weights or bias.\n");
     free(layer->weights);
@@ -59,9 +57,7 @@ struct dense_layer *dense_layer_create(int in_features, int out_features) {
   return layer;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 void dense_layer_destroy(struct dense_layer *layer) {
   // Nothing to free for a NULL pointer.
   if (layer == NULL) {
@@ -76,9 +72,7 @@ void dense_layer_destroy(struct dense_layer *layer) {
   free(layer);
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state) {
   // Validate the layer and the caller's generator.
   if (layer == NULL) {
@@ -112,9 +106,7 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
   return 0;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int dense_layer_forward(struct dense_layer *layer, const double *input, double *output) {
   // Validate the pointers.
   if (layer == NULL || input == NULL || output == NULL) {
@@ -168,9 +160,7 @@ static int dense_backward_has_null_pointer(const struct dense_layer *layer, cons
   return 0;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int dense_layer_backward(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias) {
   // Validate the pointers.
   if (dense_backward_has_null_pointer(layer, input, d_output, d_input, d_weight, d_bias)) {
@@ -212,9 +202,7 @@ int dense_layer_backward(struct dense_layer *layer, const double *input, const d
   return 0;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int dense_layer_forward_rows(struct dense_layer *layer, const double *input, double *output, int rows) {
   // Validate the pointers and the row count.
   if (layer == NULL || input == NULL || output == NULL) {
@@ -301,9 +289,7 @@ static void dense_backward_rows_write_input_gradient(struct dense_layer *layer, 
   }
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int dense_layer_backward_rows(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows) {
   // Validate the pointers and the row count.
   if (dense_backward_rows_has_null_pointer(layer, input, d_output, d_weight, d_bias)) {
@@ -355,9 +341,7 @@ int dense_layer_backward_rows(struct dense_layer *layer, const double *input, co
   return 0;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 double *dense_layer_weights(struct dense_layer *layer) {
   // Return the storage only for a real layer.
   if (layer == NULL) {
@@ -367,9 +351,7 @@ double *dense_layer_weights(struct dense_layer *layer) {
   return layer->weights;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 double *dense_layer_bias(struct dense_layer *layer) {
   // Return the storage only for a real layer.
   if (layer == NULL) {

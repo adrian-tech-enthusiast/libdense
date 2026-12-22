@@ -1,8 +1,6 @@
 #include "unit_test_generators.h"
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 void unit_test_generator_init(struct unit_test_generator *generator, const double *values, int value_count) {
   // Store the sequence and start counting from zero.
   generator->values = values;
@@ -10,9 +8,7 @@ void unit_test_generator_init(struct unit_test_generator *generator, const doubl
   generator->draw_count = 0;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 double unit_test_stub_uniform(void *state) {
   // Recover the generator the caller passed as state.
   struct unit_test_generator *generator = (struct unit_test_generator *)state;

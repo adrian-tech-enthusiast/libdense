@@ -1,89 +1,55 @@
-## LibDense: A Small C Library for the Fully Connected (Dense) Layer.
+# libdense
 
-`LibDense` gives neural networks the fully connected layer: an output vector `y = W x + b` from the layer's weights and bias, with the gradients of the input, the weights and the bias for training. The layer is a small library of its own, with known values and gradient checks: its tests pin the forward and backward passes against hand-computed answers and against finite differences.
+A C library with the fully connected layer of neural networks: the output `y = W x + b` from its
+weights and bias, and the gradients of the input, the weights and the bias for training.
 
-### Key Features
+## Features
 
-- **Double precision**: the canonical numeric type is `double` throughout.
-- **Known values and gradient checks**: the forward pass has hand-computed known answers, and the backward pass is checked against central finite differences of the sum of the outputs.
-- **Caller-supplied randomness**: `dense_layer_init` draws the weights from the caller's uniform function; the library keeps no global state, so the same generator sequence gives the same weights, bit-identical.
-- **Row passes**: `dense_layer_forward_rows` and `dense_layer_backward_rows` run the layer over each row of a row-major block; the backward rows overwrite the weight and bias gradients with the sums over the rows, and a NULL input-gradient buffer skips the input gradient.
+- **Known answers and gradient checks:** the tests compare the forward pass with values computed by
+  hand, and the backward pass with finite differences.
+- **Your own random numbers:** `dense_layer_init()` draws the weights from a function you pass, so
+  the library holds no global state, and the same numbers give the same weights.
+- **Many rows at once:** `dense_layer_forward_rows()` and `dense_layer_backward_rows()` run the
+  layer over each row of a block. The gradients of the weights and the bias are summed over the
+  rows, and a NULL input gradient is skipped.
+- **Double precision** throughout.
 
-### Prerequisites
+## Requirements
 
-Ensure you have a C compiler installed on your system, such as `gcc` or `clang`.
+You need a C compiler, such as `gcc` or `clang`.
 
-### Installation
+## Installation
 
-To make sure you obtain the most updated stable version of the
-[shared library](https://en.wikipedia.org/wiki/Library_(computing)#Shared_libraries)
-(a .so in Unix/Linux), download it from its
-[official GitHub repository](https://github.com/adrian-tech-enthusiast/libdense).
+The newest version is on the
+[releases page](https://github.com/adrian-tech-enthusiast/libdense/releases). These commands install
+version 1.0.0 with the [GitHub CLI](https://cli.github.com), because the repository is private:
 
-First, confirm the latest version available in its
-[releases page](https://github.com/adrian-tech-enthusiast/libdense/releases). At
-the time of this writing, the most current stable version is `1.0.0`, the first
-release.
+1. Download the library and its header:
 
-1. The following command will download the `1.0.0` release and save the shared
-   library file at /usr/local/lib/libdense.so, which will make this library
-   globally accessible to clients:
+   ```bash
+   VERSION=v1.0.0
+   gh release download $VERSION -R adrian-tech-enthusiast/libdense -p libdense.so
+   gh api -H "Accept: application/vnd.github.raw" "repos/adrian-tech-enthusiast/libdense/contents/include/dense.h?ref=$VERSION" > dense.h
+   sudo cp libdense.so /usr/local/lib/
+   sudo cp dense.h /usr/local/include/
+   ```
 
-    ```bash
-    sudo curl -L "https://github.com/adrian-tech-enthusiast/libdense/releases/download/v1.0.0/libdense.so" -o /usr/local/lib/libdense.so
-    ```
+2. Tell the system where it is. The second command prints the path when it is found:
 
-2. Next, we need to tell the loader it is available for use, so let us update
-   the cache, invoking the `ldconfig` utility, which configures the system's
-   dynamic loader. This configuration ensures that the loader will find the
-   newly published library:
+   ```bash
+   sudo ldconfig
+   ldconfig -p | grep libdense.so
+   ```
 
-    ```bash
-    sudo ldconfig;
-    ```
+To put the library into your program instead, link `libdense.a` from the same release. To build both
+yourself, clone the repository and run `.github/build.sh install`, which writes to `/usr/local`, or
+to the folder in `PREFIX`.
 
-   That should create a link to our shared library and update the cache so it
-   is available for immediate use. To verify you can run:
+## Usage
 
-    ```bash
-    ldconfig -p | grep dense
-    ```
+### Example
 
-3. Copy the library header file (`dense.h`) to where it can be included in one
-   of the C compiler's search paths. Typical locations are `/usr/include` and
-   `/usr/local/include`:
-
-    ```bash
-    sudo curl -L "https://raw.githubusercontent.com/adrian-tech-enthusiast/libdense/v1.0.0/include/dense.h" -o /usr/local/include/dense.h;
-    ```
-
-   This allows the library header file to be included in your C project as
-   follows:
-
-    ```c
-    #include <dense.h> /* LibDense functions */
-    ```
-
-   Without this `#include`, the compiler would complain about missing
-   declarations for the functions LibDense provides.
-
-4. Finally, in order to compile your code with the library, add the link flag
-   to the library during the compilation of your C project:
-
-    ```bash
-    gcc -o my_program my_program.c -ldense
-    ```
-
-The release also attaches the static library `libdense.a`, built for the same
-portable CPU target; link it directly if you prefer static linking:
-
-```bash
-gcc -o my_program my_program.c libdense.a
-```
-
-### Example Usage
-
-##### A Layer, Its Initialization, and One Row Through It
+It makes a layer, fills its weights, and runs one row through it:
 
 ```c
 #include <dense.h>
@@ -96,12 +62,9 @@ struct example_state {
   unsigned long long state;
 };
 
-// The example's uniform function, the caller-supplied source the layer's
-// init draws from.
-double example_uniform(void *user_state);
-
-double example_uniform(void *user_state) {
-  struct example_state *state = (struct example_state *)user_state;
+/** Give the next number in [0, 1); the same seed gives the same numbers. */
+static double example_uniform(void *user_state) {
+  struct example_state *state = user_state;
   state->state = state->state * 6364136223846793005ULL + 1442695040888963407ULL;
   double mantissa = (double)(state->state >> 11);
   return mantissa / 9007199254740992.0;
@@ -141,21 +104,25 @@ int main(void) {
 }
 ```
 
-##### Compiling the Code
+It prints:
 
-To compile your program, you might use a command like this, depending on your
-setup:
+```text
+output: -0.680014 0.245556
+```
+
+### Compiling
+
+Save an example as `my_program.c`, and link it with the library:
 
 ```bash
 gcc -o my_program my_program.c -ldense
 ```
 
-Replace `my_program.c` with the name of your source file. Make sure that
-libdense is correctly linked (see Installation).
+## API
 
-### API
+Each function is described in [`include/dense.h`](include/dense.h).
 
-| Function | Description |
+| Function | What it does |
 |---|---|
 | `struct dense_layer *dense_layer_create(int in_features, int out_features)` | Creates a layer with the given shape, weights and bias zero-filled; NULL on failure. |
 | `void dense_layer_destroy(struct dense_layer *layer)` | Frees a layer; NULL does nothing. |
@@ -167,29 +134,16 @@ libdense is correctly linked (see Installation).
 | `double *dense_layer_weights(struct dense_layer *layer)` | The `out_features x in_features` row-major weights; NULL for a NULL layer. |
 | `double *dense_layer_bias(struct dense_layer *layer)` | The `out_features` bias values; NULL for a NULL layer. |
 
-The layer's shape and parameters are public: `struct dense_layer` holds
-`in_features`, `out_features`, the `out_features x in_features` row-major
-`weights` and the `bias`. Dependents read and write the parameter values
-through the accessors above.
+The layer's shape and parameters are public: `struct dense_layer` holds `in_features`,
+`out_features`, the `out_features x in_features` row-major `weights` and the `bias`. Dependents read
+and write the parameter values through the accessors above.
 
-### Contributions
+## License
 
-Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any
-contributions you make are greatly appreciated.
+All rights are reserved: nobody may use, copy, change, merge, publish or distribute this library, or
+a part of it, without a separate written agreement with the copyright holder. See
+[LICENSE](LICENSE).
 
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+## Contact
 
-### License
-
-This library is under all rights reserved: no license to use, copy, modify,
-merge, publish or distribute it, in whole or in part, is granted, except under
-a separate written agreement with the copyright holder. See the LICENSE file
-for details.
-
-### Contact
-
-Mr. Adrián Morelos - adrian.tech.enthusiast@gmail.com
+Mr. Adrián Morelos, <adrian.tech.enthusiast@gmail.com>
