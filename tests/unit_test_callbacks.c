@@ -3,9 +3,7 @@
 #include <math.h>
 #include "unit_test_callbacks.h"
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int unit_test_value(const char *name, double actual, double expected, double tolerance) {
   printf("%s:\n", name);
   printf("  Expected: %.12f\n", expected);
@@ -20,9 +18,7 @@ int unit_test_value(const char *name, double actual, double expected, double tol
   }
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int unit_test_array(const char *name, const double *actual, const double *expected, int count, double tolerance) {
   // Walk the pairs in order; the first disagreement fails the check.
   for (int i = 0; i < count; i++) {
@@ -41,9 +37,7 @@ int unit_test_array(const char *name, const double *actual, const double *expect
   return EXIT_SUCCESS;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int unit_test_identical(const char *name, const double *first, const double *second, int count) {
   // Walk the pairs in order; the first pair that differs fails the check.
   for (int i = 0; i < count; i++) {

@@ -1054,9 +1054,7 @@ static int check_dense_argument_validation(void) {
   return EXIT_SUCCESS;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int run_dense_unit_tests(void) {
   // Show friendly message.
   printf("------------------- dense layer -------------------\n");
