@@ -1,93 +1,49 @@
 #!/bin/bash
 #
 # @file build.sh
-# @brief Script to build the main application and create libraries.
+# @brief Builds this library and runs its tests, or one of its other checks.
 #
-# This script sets up the environment and builds the main application executable
-# and the associated shared and static libraries. It uses helper functions defined
-# in helper.sh for various build-related tasks.
+# The build, the checks and the release are shared by the C libraries and live
+# in c-library-ci. This script fetches them at the commit below, once, and
+# hands over to them. .github/library.conf holds what is particular to this
+# library, and .github/deps.txt, if there is one, the libraries it needs.
 #
 # @usage
-# Run this script from the root of your project:
-#   ./build.sh;
+#   .github/build.sh              # the library and its tests, into bin/
+#   .github/build.sh sanitizers   # or valgrind, or analyzer
 #
-# Global settings:
-# - BASE_NAME: Base name for the project.
-# - PROJECT_PATH: Root path of the project.
-# - TEST_DEPENDENCIES: Dependencies for tests.
-# - LIBRARY_DEPENDENCIES: Dependencies for libraries.
-# - LIBRARY_CODE_SEARCH_PATHS: Search paths for library code.
-# - TEST_CODE_SEARCH_PATHS: Search paths for test code.
-# - BASE_BUILD_PATH: Base build directory.
-# - LIBRARY_BUILD_PATH: Build directory for libraries.
-# - TEST_BUILD_PATH: Build directory for tests.
-# - BIN_PATH: Output directory for binaries.
-# - APP_NAME: Name of the main application.
+# Environment:
+#   C_LIBRARY_CI_PATH  a local copy of c-library-ci to use instead
 
-# Determine the directory of the script.
+COMMIT='0d3b53c2dfddfc9baf23d3ce506a5d915fc7d431';   # c-library-ci v1.0.0; the two workflows name the same one.
+REPOSITORY='https://github.com/adrian-tech-enthusiast/c-library-ci.git';
+FETCH_ATTEMPTS=3;   # The tries: a short network fault must not fail a job.
+
+# Find this library's folder.
 script_path=$(readlink -f "$0");
-if [ $? -ne 0 ]; then
-  echo "Readlink Failed!";
-  exit 1;
-fi
-SCRIPT_DIR=$(dirname "$script_path");
-if [ $? -ne 0 ]; then
-  echo "Dirname Failed!";
-  exit 1;
-fi
-# Load helper functions.
-source "$SCRIPT_DIR/helper.sh";
-if [ $? -ne 0 ]; then
-  echo "Loading the helper functions Failed!";
-  exit 1;
-fi
+github_path=$(dirname "$script_path");
+PROJECT_PATH=$(dirname "$github_path");
 
-# Global Settings.
-BASE_NAME='libdense';   # Base name for the project.
-PROJECT_PATH=$(pwd);   # Root path of the project.
+# Fetch the shared scripts, unless an earlier run did.
+shared_path=${C_LIBRARY_CI_PATH:-$PROJECT_PATH/build/c-library-ci/$COMMIT};
+if [ ! -d "$shared_path" ]; then
+  mkdir -p "$PROJECT_PATH/build/c-library-ci";
+  fetch_path=$(mktemp -d "$PROJECT_PATH/build/c-library-ci/fetch.XXXXXX");
+  git init --quiet "$fetch_path";
+  for ((attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++)); do
+    git -C "$fetch_path" fetch --quiet --depth 1 "$REPOSITORY" "$COMMIT" && break;
+    sleep 5;
+  done;
 
-# Dependencies for tests and library (add as needed).
-TEST_DEPENDENCIES='';
-LIBRARY_DEPENDENCIES='';
+  # git checks what it fetched against the hash, so this is that commit.
+  git -C "$fetch_path" -c advice.detachedHead=false checkout --quiet "$COMMIT";
+  if [ $? -ne 0 ]; then
+    echo "Error: cannot fetch c-library-ci at $COMMIT." >&2;
+    rm -rf "$fetch_path";
+    exit 1;
+  fi;
+  # Another job may have put it there first; its copy is the same.
+  mv -T "$fetch_path" "$shared_path" 2> /dev/null || rm -rf "$fetch_path";
+fi;
 
-# Search paths for library and test code.
-LIBRARY_CODE_SEARCH_PATHS="$PROJECT_PATH/include $PROJECT_PATH/src";
-TEST_CODE_SEARCH_PATHS="$LIBRARY_CODE_SEARCH_PATHS $PROJECT_PATH/tests";
-
-# Build paths.
-BASE_BUILD_PATH="$PROJECT_PATH/build";
-LIBRARY_BUILD_PATH="$BASE_BUILD_PATH/library";
-TEST_BUILD_PATH="$BASE_BUILD_PATH/test";
-
-# Output paths.
-BIN_PATH="$PROJECT_PATH/bin";
-APP_NAME="$BASE_NAME.app";
-
-# Clean up build directory before start the build.
-clean_directory "$BASE_BUILD_PATH";
-
-# Build the main app.
-app_files_to_compile=$(get_files_to_compile "$TEST_CODE_SEARCH_PATHS");
-if [ $? -ne 0 ]; then
-  echo "Get the test files to compile Failed!";
-  exit 1;
-fi
-build_app "$app_files_to_compile" $TEST_BUILD_PATH $APP_NAME "$TEST_DEPENDENCIES" $BIN_PATH;
-
-# Create shared and static libraries.
-library_files_to_compile=$(get_files_to_compile "$LIBRARY_CODE_SEARCH_PATHS");
-if [ $? -ne 0 ]; then
-  echo "Get the library files to compile Failed!";
-  exit 1;
-fi
-create_libraries "$library_files_to_compile" $LIBRARY_BUILD_PATH $BASE_NAME "$LIBRARY_DEPENDENCIES" $BIN_PATH;
-
-# Clean precompiled header files from the project directories.
-clean_project_precompiled_headers "$PROJECT_PATH" > /dev/null;
-
-# Test the APP execution.
-"$BIN_PATH/$APP_NAME";
-if [ $? -ne 0 ]; then
-  echo "The test app failed!";
-  exit 1;
-fi
+exec "$shared_path/scripts/run.sh" "$PROJECT_PATH" "$@";
