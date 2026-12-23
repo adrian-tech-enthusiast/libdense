@@ -9,5 +9,3 @@ src/dense.c | dense_layer_create | free(layer->weights); | only when an allocati
 src/dense.c | dense_layer_create | free(layer->bias); | only when an allocation fails: #15
 src/dense.c | dense_layer_create | free(layer); | only when an allocation fails: #15
 src/dense.c | dense_layer_create | return NULL; | only when an allocation fails: #15
-src/dense.c | dense_layer_forward_rows | if (dense_layer_forward(layer, &input[input_offset], &output[output_offset]) != 0) { | no test can reach it: a row fails only for a NULL pointer, and those are refused above
-src/dense.c | dense_layer_forward_rows | return 1; | no test can reach it: a row fails only for a NULL pointer, and those are refused above
