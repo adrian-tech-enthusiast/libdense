@@ -39,12 +39,15 @@
  *   The input vector.
  *
  * @return double
- *   The sum of the layer's outputs.
+ *   The sum of the layer's outputs; NAN when the forward pass fails.
  */
 static double dense_sum_objective(struct dense_layer *layer, const double *input) {
-  // Run the forward pass into the fixed buffer.
+  // Run the forward pass into the fixed buffer. When it fails there is no sum,
+  // and "not a number" fails every check that uses it.
   double output[DENSE_TEST_MAX_OUTPUT];
-  dense_layer_forward(layer, input, output);
+  if (dense_layer_forward(layer, input, output) != 0) {
+    return NAN;
+  }
 
   // Sum the outputs.
   double sum = 0.0;
@@ -67,12 +70,15 @@ static double dense_sum_objective(struct dense_layer *layer, const double *input
  *   The number of rows.
  *
  * @return double
- *   The sum of the rows' outputs.
+ *   The sum of the rows' outputs; NAN when the forward pass fails.
  */
 static double dense_rows_sum_objective(struct dense_layer *layer, const double *input, int rows) {
-  // Run the rows' forward pass into the fixed buffer.
+  // Run the rows' forward pass into the fixed buffer. When it fails there is
+  // no sum, and "not a number" fails every check that uses it.
   double output[DENSE_TEST_MAX_OUTPUT];
-  dense_layer_forward_rows(layer, input, output, rows);
+  if (dense_layer_forward_rows(layer, input, output, rows) != 0) {
+    return NAN;
+  }
 
   // Sum the outputs.
   double sum = 0.0;
@@ -156,7 +162,11 @@ static int check_dense_create_validation(void) {
   }
   const double input[] = {1.0, 1.0};
   double output[2];
-  dense_layer_forward(layer, input, output);
+  if (dense_layer_forward(layer, input, output) != 0) {
+    fprintf(stderr, "Error: the forward pass failed in the test.\n");
+    dense_layer_destroy(layer);
+    return EXIT_FAILURE;
+  }
   const double expected[] = {0.0, 0.0};
   failures += unit_test_array("dense: a created layer is zero-filled", output, expected, 2, DENSE_TEST_TOLERANCE_KNOWN);
 
@@ -924,8 +934,14 @@ static int check_dense_determinism(void) {
     dense_layer_destroy(second);
     return EXIT_FAILURE;
   }
-  dense_layer_init(first, unit_test_stub_uniform, &first_generator);
-  dense_layer_init(second, unit_test_stub_uniform, &second_generator);
+  int first_init = dense_layer_init(first, unit_test_stub_uniform, &first_generator);
+  int second_init = dense_layer_init(second, unit_test_stub_uniform, &second_generator);
+  if (first_init != 0 || second_init != 0) {
+    fprintf(stderr, "Error: the init failed in the test.\n");
+    dense_layer_destroy(first);
+    dense_layer_destroy(second);
+    return EXIT_FAILURE;
+  }
 
   // The same sequence gives the same weights, bit-identical.
   double *first_weights = dense_layer_weights(first);
@@ -936,9 +952,14 @@ static int check_dense_determinism(void) {
   const double input[] = {1.5, -0.5};
   double first_output[3];
   double second_output[3];
-  dense_layer_forward(first, input, first_output);
-  dense_layer_forward(second, input, second_output);
-  failures += unit_test_identical("dense: the same input gives the same outputs", first_output, second_output, 3);
+  int first_forward = dense_layer_forward(first, input, first_output);
+  int second_forward = dense_layer_forward(second, input, second_output);
+  if (first_forward != 0 || second_forward != 0) {
+    fprintf(stderr, "Error: the forward pass failed in the test.\n");
+    failures = failures + 1;
+  } else {
+    failures += unit_test_identical("dense: the same input gives the same outputs", first_output, second_output, 3);
+  }
 
   dense_layer_destroy(first);
   dense_layer_destroy(second);
@@ -1006,7 +1027,11 @@ static int check_dense_smallest_layer(void) {
   smallest_weights[0] = 0.7;
   const double smallest_input[] = {-2.0};
   double smallest_output[1];
-  dense_layer_forward(smallest, smallest_input, smallest_output);
+  if (dense_layer_forward(smallest, smallest_input, smallest_output) != 0) {
+    fprintf(stderr, "Error: the forward pass failed in the test.\n");
+    dense_layer_destroy(smallest);
+    return EXIT_FAILURE;
+  }
   // Hand-computed: y = 0.7 * (-2) = -1.4, the bias being zero.
   const double expected_smallest[] = {-1.4};
   int failures = unit_test_array("dense: the 1x1 layer computes its one value", smallest_output, expected_smallest, 1, DENSE_TEST_TOLERANCE_KNOWN);

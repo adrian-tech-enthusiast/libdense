@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 #include "unit_test_callbacks.h"
 
@@ -23,7 +24,8 @@ int unit_test_array(const char *name, const double *actual, const double *expect
   // Walk the pairs in order; the first disagreement fails the check.
   for (int i = 0; i < count; i++) {
     double difference = fabs(actual[i] - expected[i]);
-    if (difference >= tolerance) {
+    // A difference that is "not a number" isn't below the tolerance either.
+    if (!(difference < tolerance)) {
       printf("%s:\n", name);
       printf("  First disagreement at index %d\n", i);
       printf("  Expected: %.12f\n", expected[i]);
@@ -41,7 +43,8 @@ int unit_test_array(const char *name, const double *actual, const double *expect
 int unit_test_identical(const char *name, const double *first, const double *second, int count) {
   // Walk the pairs in order; the first pair that differs fails the check.
   for (int i = 0; i < count; i++) {
-    if (first[i] != second[i]) {
+    // The bytes are compared: 0.0 == -0.0, although their bytes differ.
+    if (memcmp(&first[i], &second[i], sizeof(double)) != 0) {
       printf("%s:\n", name);
       printf("  First difference at index %d\n", i);
       printf("  First:  %.17g\n", first[i]);
