@@ -1,5 +1,9 @@
 # libdense
 
+| **Language** | **Coverage** |
+|---|---|
+| ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/libdense/actions/workflows/unit-tests.yml) |
+
 A C library with the fully connected layer of neural networks: the output `y = W x + b` from its
 weights and bias, and the gradients of the input, the weights and the bias for training.
 

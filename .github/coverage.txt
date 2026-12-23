@@ -1,0 +1,11 @@
+# The lines and branches that no test runs; c-library-ci's README explains the check.
+# <file> | <function> | <the line's text> | <the reason>
+src/dense.c | dense_layer_create | if (layer == NULL) { | only when an allocation fails: #15
+src/dense.c | dense_layer_create | fprintf(stderr, "Error: could not allocate the dense layer.\n"); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | return NULL; | only when an allocation fails: #15
+src/dense.c | dense_layer_create | if (layer->weights == NULL || layer->bias == NULL) { | only when an allocation fails: #15
+src/dense.c | dense_layer_create | fprintf(stderr, "Error: could not allocate the dense layer's weights or bias.\n"); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | free(layer->weights); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | free(layer->bias); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | free(layer); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | return NULL; | only when an allocation fails: #15

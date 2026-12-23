@@ -106,14 +106,17 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
   return 0;
 }
 
-/** {@inheritdoc} */
-int dense_layer_forward(struct dense_layer *layer, const double *input, double *output) {
-  // Validate the pointers.
-  if (layer == NULL || input == NULL || output == NULL) {
-    fprintf(stderr, "Error: a pointer is NULL in dense_layer_forward().\n");
-    return 1;
-  }
-
+/**
+ * Compute the output of one row. The caller has checked the pointers.
+ *
+ * @param const struct dense_layer *layer
+ *   The dense layer.
+ * @param const double *input
+ *   The row's input, one value per input feature.
+ * @param double *output
+ *   The row's output, one value per output feature.
+ */
+static void compute_output_row(const struct dense_layer *layer, const double *input, double *output) {
   // One output value per output feature: the bias, plus the row of weights
   // for that feature dotted with the input.
   for (int j = 0; j < layer->out_features; j++) {
@@ -127,6 +130,17 @@ int dense_layer_forward(struct dense_layer *layer, const double *input, double *
     }
     output[j] = sum;
   }
+}
+
+/** {@inheritdoc} */
+int dense_layer_forward(struct dense_layer *layer, const double *input, double *output) {
+  // Validate the pointers.
+  if (layer == NULL || input == NULL || output == NULL) {
+    fprintf(stderr, "Error: a pointer is NULL in dense_layer_forward().\n");
+    return 1;
+  }
+
+  compute_output_row(layer, input, output);
 
   // The forward pass is done.
   return 0;
@@ -218,9 +232,7 @@ int dense_layer_forward_rows(struct dense_layer *layer, const double *input, dou
   for (int t = 0; t < rows; t++) {
     size_t input_offset = (size_t)t * (size_t)layer->in_features;
     size_t output_offset = (size_t)t * (size_t)layer->out_features;
-    if (dense_layer_forward(layer, &input[input_offset], &output[output_offset]) != 0) {
-      return 1;
-    }
+    compute_output_row(layer, &input[input_offset], &output[output_offset]);
   }
 
   // The forward pass is done.

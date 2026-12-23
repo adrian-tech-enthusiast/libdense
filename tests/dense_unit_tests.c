@@ -853,7 +853,7 @@ static int check_dense_rows_argument_validation(void) {
 
 /**
  * Checks that every function that takes pointers refuses each NULL argument
- * in turn: the two forward calls, the init call and the five backward calls.
+ * in turn: the three forward calls, the init call and the six backward calls.
  * It stops at the first call that does not refuse, as the joined condition
  * it replaces did.
  *
@@ -876,7 +876,10 @@ static int check_dense_rows_argument_validation(void) {
  *   Returns 1 when every call refused its NULL argument, otherwise 0.
  */
 static int dense_functions_refuse_every_null_argument(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, double *output) {
-  // The forward pass refuses a NULL input or a NULL output.
+  // The forward pass refuses a NULL layer, a NULL input or a NULL output.
+  if (dense_layer_forward(NULL, input, output) != 1) {
+    return 0;
+  }
   if (dense_layer_forward(layer, NULL, output) != 1) {
     return 0;
   }
@@ -891,6 +894,9 @@ static int dense_functions_refuse_every_null_argument(struct dense_layer *layer,
 
   // The backward pass refuses a NULL layer, input, output gradient, input
   // gradient, weight gradient or bias gradient.
+  if (dense_layer_backward(NULL, input, d_output, d_input, d_weight, d_bias) != 1) {
+    return 0;
+  }
   if (dense_layer_backward(layer, NULL, d_output, d_input, d_weight, d_bias) != 1) {
     return 0;
   }
