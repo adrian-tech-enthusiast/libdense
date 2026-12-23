@@ -1,0 +1,2 @@
+# The libraries this one needs, in dependency order: name, tag, and public or private.
+liballocator v1.0.0 public
