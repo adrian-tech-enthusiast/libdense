@@ -1,15 +1,13 @@
 # The lines and branches that no test runs; c-library-ci's README explains the check.
 # <file> | <function> | <the line's text> | <the reason>
-src/dense.c | dense_layer_create | if (layer == NULL) { | no test yet
-src/dense.c | dense_layer_create | fprintf(stderr, "Error: could not allocate the dense layer.\n"); | no test yet
-src/dense.c | dense_layer_create | return NULL; | no test yet
-src/dense.c | dense_layer_create | if (layer->weights == NULL || layer->bias == NULL) { | no test yet
-src/dense.c | dense_layer_create | fprintf(stderr, "Error: could not allocate the dense layer's weights or bias.\n"); | no test yet
-src/dense.c | dense_layer_create | free(layer->weights); | no test yet
-src/dense.c | dense_layer_create | free(layer->bias); | no test yet
-src/dense.c | dense_layer_create | free(layer); | no test yet
-src/dense.c | dense_layer_create | return NULL; | no test yet
-src/dense.c | dense_layer_forward | if (layer == NULL || input == NULL || output == NULL) { | no test yet
-src/dense.c | dense_backward_has_null_pointer | if (layer == NULL || input == NULL || d_output == NULL || d_input == NULL || d_weight == NULL || d_bias == NULL) { | no test yet
-src/dense.c | dense_layer_forward_rows | if (dense_layer_forward(layer, &input[input_offset], &output[output_offset]) != 0) { | no test yet
-src/dense.c | dense_layer_forward_rows | return 1; | no test yet
+src/dense.c | dense_layer_create | if (layer == NULL) { | only when an allocation fails: #15
+src/dense.c | dense_layer_create | fprintf(stderr, "Error: could not allocate the dense layer.\n"); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | return NULL; | only when an allocation fails: #15
+src/dense.c | dense_layer_create | if (layer->weights == NULL || layer->bias == NULL) { | only when an allocation fails: #15
+src/dense.c | dense_layer_create | fprintf(stderr, "Error: could not allocate the dense layer's weights or bias.\n"); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | free(layer->weights); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | free(layer->bias); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | free(layer); | only when an allocation fails: #15
+src/dense.c | dense_layer_create | return NULL; | only when an allocation fails: #15
+src/dense.c | dense_layer_forward_rows | if (dense_layer_forward(layer, &input[input_offset], &output[output_offset]) != 0) { | no test can reach it: a row fails only for a NULL pointer, and those are refused above
+src/dense.c | dense_layer_forward_rows | return 1; | no test can reach it: a row fails only for a NULL pointer, and those are refused above
