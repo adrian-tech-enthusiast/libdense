@@ -1,14 +1,22 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
+#include <float.h>
+#include <limits.h>
 #include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <allocator.h>
 #include "../include/dense.h"
+
+/**
+ * What the library assumes about the machine. A compiler that has it otherwise
+ * stops here with the message.
+ */
+_Static_assert(INT_MAX == 2147483647, "libdense needs an int of 32 bits: it counts the features and the rows");
+_Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdense needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
 
 /** {@inheritdoc} */
 struct dense_layer *dense_layer_create(int in_features, int out_features) {
   // Validate the dimensions: a layer maps positive-size vectors.
   if (in_features <= 0 || out_features <= 0) {
-    fprintf(stderr, "Error: dense layer dimensions must be positive, got in_features %d and out_features %d.\n", in_features, out_features);
     return NULL;
   }
 
@@ -16,14 +24,12 @@ struct dense_layer *dense_layer_create(int in_features, int out_features) {
   // product: on a 32-bit size_t, the product could wrap before any check
   // sees it. Both dimensions are positive by now, so the division is safe.
   if ((size_t)in_features > SIZE_MAX / sizeof(double) / (size_t)out_features) {
-    fprintf(stderr, "Error: the dense layer would need more memory than addressable.\n");
     return NULL;
   }
 
   // Allocate the layer object.
-  struct dense_layer *layer = malloc(sizeof(struct dense_layer));
+  struct dense_layer *layer = allocator_allocate(1, sizeof(*layer));
   if (layer == NULL) {
-    fprintf(stderr, "Error: could not allocate the dense layer.\n");
     return NULL;
   }
 
@@ -31,13 +37,10 @@ struct dense_layer *dense_layer_create(int in_features, int out_features) {
   size_t weight_count = (size_t)out_features * (size_t)in_features;
 
   // Allocate the weights and the bias.
-  layer->weights = malloc(weight_count * sizeof(double));
-  layer->bias = malloc((size_t)out_features * sizeof(double));
+  layer->weights = allocator_allocate(weight_count, sizeof(double));
+  layer->bias = allocator_allocate((size_t)out_features, sizeof(double));
   if (layer->weights == NULL || layer->bias == NULL) {
-    fprintf(stderr, "Error: could not allocate the dense layer's weights or bias.\n");
-    free(layer->weights);
-    free(layer->bias);
-    free(layer);
+    dense_layer_destroy(layer);
     return NULL;
   }
 
@@ -65,22 +68,20 @@ void dense_layer_destroy(struct dense_layer *layer) {
   }
 
   // Free the children first, then the struct itself.
-  free(layer->weights);
+  allocator_free(layer->weights);
   layer->weights = NULL;
-  free(layer->bias);
+  allocator_free(layer->bias);
   layer->bias = NULL;
-  free(layer);
+  allocator_free(layer);
 }
 
 /** {@inheritdoc} */
 int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state) {
   // Validate the layer and the caller's generator.
   if (layer == NULL) {
-    fprintf(stderr, "Error: dense layer pointer is NULL in dense_layer_init().\n");
     return 1;
   }
   if (uniform == NULL) {
-    fprintf(stderr, "Error: generator pointer is NULL in dense_layer_init().\n");
     return 1;
   }
 
@@ -133,10 +134,9 @@ static void compute_output_row(const struct dense_layer *layer, const double *in
 }
 
 /** {@inheritdoc} */
-int dense_layer_forward(struct dense_layer *layer, const double *input, double *output) {
+int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output) {
   // Validate the pointers.
   if (layer == NULL || input == NULL || output == NULL) {
-    fprintf(stderr, "Error: a pointer is NULL in dense_layer_forward().\n");
     return 1;
   }
 
@@ -175,10 +175,9 @@ static int dense_backward_has_null_pointer(const struct dense_layer *layer, cons
 }
 
 /** {@inheritdoc} */
-int dense_layer_backward(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias) {
+int dense_layer_backward(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias) {
   // Validate the pointers.
   if (dense_backward_has_null_pointer(layer, input, d_output, d_input, d_weight, d_bias)) {
-    fprintf(stderr, "Error: a pointer is NULL in dense_layer_backward().\n");
     return 1;
   }
 
@@ -217,14 +216,12 @@ int dense_layer_backward(struct dense_layer *layer, const double *input, const d
 }
 
 /** {@inheritdoc} */
-int dense_layer_forward_rows(struct dense_layer *layer, const double *input, double *output, int rows) {
+int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows) {
   // Validate the pointers and the row count.
   if (layer == NULL || input == NULL || output == NULL) {
-    fprintf(stderr, "Error: a pointer is NULL in dense_layer_forward_rows().\n");
     return 1;
   }
   if (rows < 1) {
-    fprintf(stderr, "Error: the block must hold a positive number of rows, got %d, in dense_layer_forward_rows().\n", rows);
     return 1;
   }
 
@@ -273,7 +270,7 @@ static int dense_backward_rows_has_null_pointer(const struct dense_layer *layer,
  *
  * Formula: d_input[t * in_features + i] = sum_j W[j * in_features + i] * d_output[t * out_features + j]
  *
- * @param struct dense_layer *layer
+ * @param const struct dense_layer *layer
  *   The dense layer.
  * @param const double *d_output
  *   The output gradient of the rows, rows x out_features, row-major.
@@ -282,7 +279,7 @@ static int dense_backward_rows_has_null_pointer(const struct dense_layer *layer,
  * @param int rows
  *   The number of rows; must be positive.
  */
-static void dense_backward_rows_write_input_gradient(struct dense_layer *layer, const double *d_output, double *d_input, int rows) {
+static void dense_backward_rows_write_input_gradient(const struct dense_layer *layer, const double *d_output, double *d_input, int rows) {
   for (int t = 0; t < rows; t++) {
     size_t output_row = (size_t)t * (size_t)layer->out_features;
     size_t input_row = (size_t)t * (size_t)layer->in_features;
@@ -302,14 +299,12 @@ static void dense_backward_rows_write_input_gradient(struct dense_layer *layer, 
 }
 
 /** {@inheritdoc} */
-int dense_layer_backward_rows(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows) {
+int dense_layer_backward_rows(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows) {
   // Validate the pointers and the row count.
   if (dense_backward_rows_has_null_pointer(layer, input, d_output, d_weight, d_bias)) {
-    fprintf(stderr, "Error: a pointer is NULL in dense_layer_backward_rows().\n");
     return 1;
   }
   if (rows < 1) {
-    fprintf(stderr, "Error: the block must hold a positive number of rows, got %d, in dense_layer_backward_rows().\n", rows);
     return 1;
   }
 
@@ -357,7 +352,6 @@ int dense_layer_backward_rows(struct dense_layer *layer, const double *input, co
 double *dense_layer_weights(struct dense_layer *layer) {
   // Return the storage only for a real layer.
   if (layer == NULL) {
-    fprintf(stderr, "Error: dense layer pointer is NULL in dense_layer_weights().\n");
     return NULL;
   }
   return layer->weights;
@@ -367,7 +361,6 @@ double *dense_layer_weights(struct dense_layer *layer) {
 double *dense_layer_bias(struct dense_layer *layer) {
   // Return the storage only for a real layer.
   if (layer == NULL) {
-    fprintf(stderr, "Error: dense layer pointer is NULL in dense_layer_bias().\n");
     return NULL;
   }
   return layer->bias;

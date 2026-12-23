@@ -53,8 +53,7 @@ struct dense_layer {
  * Create a new dense layer with the given shape.
  *
  * The weights and the bias are zero-filled; dense_layer_init draws
- * the initial values from a generator. Dimensions must be positive,
- * otherwise the function returns NULL.
+ * the initial values from a generator.
  *
  * @param int in_features
  *   The number of input features.
@@ -62,7 +61,9 @@ struct dense_layer {
  *   The number of output features.
  *
  * @return struct dense_layer*
- *   The pointer to the new dense layer; otherwise NULL.
+ *   The new dense layer, which dense_layer_destroy() frees. NULL when one of the
+ *   dimensions is below 1, when a size_t can't hold the size of the weights, or
+ *   when the memory is missing.
  *
  * @see dense_layer_init
  */
@@ -107,7 +108,7 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
  *
  * Formula: y_j = b_j + sum_i W[j * in_features + i] * x_i
  *
- * @param struct dense_layer *layer
+ * @param const struct dense_layer *layer
  *   The dense layer.
  * @param const double *input
  *   The input vector, in_features values.
@@ -117,7 +118,7 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
  * @return int
  *   Returns 0 on success, 1 on error (a NULL argument).
  */
-int dense_layer_forward(struct dense_layer *layer, const double *input, double *output);
+int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output);
 
 /**
  * Backward pass: the gradients of y = W * x + b.
@@ -135,7 +136,7 @@ int dense_layer_forward(struct dense_layer *layer, const double *input, double *
  * and out_features values, and input holds the same input vector the forward
  * pass used.
  *
- * @param struct dense_layer *layer
+ * @param const struct dense_layer *layer
  *   The dense layer.
  * @param const double *input
  *   The input vector of the forward pass, in_features values.
@@ -154,7 +155,7 @@ int dense_layer_forward(struct dense_layer *layer, const double *input, double *
  *
  * @see dense_layer_forward
  */
-int dense_layer_backward(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias);
+int dense_layer_backward(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias);
 
 /**
  * Forward pass over the rows: the layer applied to every row of a block.
@@ -167,7 +168,7 @@ int dense_layer_backward(struct dense_layer *layer, const double *input, const d
  * The input block is rows x in_features and the output block is
  * rows x out_features, both row-major, the layer's dimensions.
  *
- * @param struct dense_layer *layer
+ * @param const struct dense_layer *layer
  *   The dense layer.
  * @param const double *input
  *   The input block of the rows, rows x in_features, row-major.
@@ -182,7 +183,7 @@ int dense_layer_backward(struct dense_layer *layer, const double *input, const d
  *
  * @see dense_layer_forward
  */
-int dense_layer_forward_rows(struct dense_layer *layer, const double *input, double *output, int rows);
+int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows);
 
 /**
  * Backward pass over the rows: the gradients of a layer applied to every
@@ -196,11 +197,11 @@ int dense_layer_forward_rows(struct dense_layer *layer, const double *input, dou
  * the rows: each sum starts at 0.0 and adds the rows in order, so the caller
  * needn't zero the buffers. The input gradient of each row is written into
  * d_input; a NULL d_input skips the input gradient, for a layer whose input
- * is the data and needs none. The buffers hold in_features,
+ * is the data and needs none. The buffers hold rows * in_features,
  * out_features * in_features and out_features values, and input holds the
  * same input block the rows' forward used.
  *
- * @param struct dense_layer *layer
+ * @param const struct dense_layer *layer
  *   The dense layer.
  * @param const double *input
  *   The input block of the rows' forward pass, rows x in_features,
@@ -225,7 +226,7 @@ int dense_layer_forward_rows(struct dense_layer *layer, const double *input, dou
  *
  * @see dense_layer_backward
  */
-int dense_layer_backward_rows(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows);
+int dense_layer_backward_rows(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows);
 
 /**
  * Accessor to the layer's weights.
