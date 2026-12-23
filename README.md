@@ -20,7 +20,11 @@ weights and bias, and the gradients of the input, the weights and the bias for t
 
 ## Requirements
 
-You need a C compiler, such as `gcc` or `clang`.
+You need a C compiler, such as `gcc` or `clang`. This library comes first:
+
+| Library | Version | What it does here |
+|---|---|---|
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v1.0.0) or later | gives the memory, and lets your program replace where it comes from |
 
 ## Installation
 
@@ -45,9 +49,9 @@ version 1.0.0 with the [GitHub CLI](https://cli.github.com), because the reposit
    ldconfig -p | grep libdense.so
    ```
 
-To put the library into your program instead, link `libdense.a` from the same release. To build both
-yourself, clone the repository and run `.github/build.sh install`, which writes to `/usr/local`, or
-to the folder in `PREFIX`.
+To put the library into your program instead, link `libdense.a` from the same release, and
+`liballocator.a` after it. To build both yourself, clone the repository and run
+`.github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`.
 
 ## Usage
 
@@ -116,10 +120,10 @@ output: -0.680014 0.245556
 
 ### Compiling
 
-Save an example as `my_program.c`, and link it with the library:
+Save an example as `my_program.c`, and link it with both libraries:
 
 ```bash
-gcc -o my_program my_program.c -ldense
+gcc -o my_program my_program.c -ldense -lallocator -lm
 ```
 
 ## API
@@ -128,13 +132,13 @@ Each function is described in [`include/dense.h`](include/dense.h).
 
 | Function | What it does |
 |---|---|
-| `struct dense_layer *dense_layer_create(int in_features, int out_features)` | Creates a layer with the given shape, weights and bias zero-filled; NULL on failure. |
+| `struct dense_layer *dense_layer_create(int in_features, int out_features)` | Creates a layer with the given shape, weights and bias zero-filled; NULL when a dimension is below 1, when the weights are larger than a `size_t` can say, or when the memory is missing. |
 | `void dense_layer_destroy(struct dense_layer *layer)` | Frees a layer; NULL does nothing. |
-| `int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state)` | Draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features)]` from the caller's generator and zeroes the bias; 0 on success, 1 on error. |
-| `int dense_layer_forward(struct dense_layer *layer, const double *input, double *output)` | The forward pass `y = W x + b`; 0 on success, 1 on error. |
-| `int dense_layer_backward(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias)` | The gradients of the input, the weights and the bias; 0 on success, 1 on error. |
-| `int dense_layer_forward_rows(struct dense_layer *layer, const double *input, double *output, int rows)` | The forward pass over each of the `rows` rows of a row-major block; 0 on success, 1 on error. |
-| `int dense_layer_backward_rows(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows)` | The gradients summed over the rows, each sum starting at 0.0; a NULL `d_input` skips the input gradient; 0 on success, 1 on error. |
+| `int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state)` | Draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features)]` from the caller's generator and zeroes the bias; 0 on success, 1 on a NULL layer or generator. |
+| `int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output)` | The forward pass `y = W x + b`; 0 on success, 1 on a NULL argument. |
+| `int dense_layer_backward(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias)` | The gradients of the input, the weights and the bias; 0 on success, 1 on a NULL argument. |
+| `int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows)` | The forward pass over each of the `rows` rows of a row-major block; 0 on success, 1 on a NULL argument or on `rows` below 1. |
+| `int dense_layer_backward_rows(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows)` | The gradients summed over the rows, each sum starting at 0.0; a NULL `d_input` skips the input gradient; 0 on success, 1 on another NULL argument or on `rows` below 1. |
 | `double *dense_layer_weights(struct dense_layer *layer)` | The `out_features x in_features` row-major weights; NULL for a NULL layer. |
 | `double *dense_layer_bias(struct dense_layer *layer)` | The `out_features` bias values; NULL for a NULL layer. |
 

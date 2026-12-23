@@ -1,0 +1,28 @@
+dense_layer_create() for no inputs: refused
+dense_layer_create() for no outputs: refused
+dense_layer_create() for more weights than there can be: refused
+dense_layer_create() without any memory: refused
+dense_layer_create() without memory for the last block: refused
+dense_layer_init() without a layer: refused
+dense_layer_init() without a generator: refused
+dense_layer_forward() without a layer: refused
+dense_layer_forward() without an input: refused
+dense_layer_forward() without an output: refused
+dense_layer_forward_rows() without a layer: refused
+dense_layer_forward_rows() without an input: refused
+dense_layer_forward_rows() without an output: refused
+dense_layer_forward_rows() for no rows: refused
+dense_layer_backward() without a layer: refused
+dense_layer_backward() without an input: refused
+dense_layer_backward() without the output's gradient: refused
+dense_layer_backward() without a place for the input's gradient: refused
+dense_layer_backward() without a place for the weights' gradient: refused
+dense_layer_backward() without a place for the bias' gradient: refused
+dense_layer_backward_rows() without a layer: refused
+dense_layer_backward_rows() without an input: refused
+dense_layer_backward_rows() without the output's gradient: refused
+dense_layer_backward_rows() without a place for the weights' gradient: refused
+dense_layer_backward_rows() without a place for the bias' gradient: refused
+dense_layer_backward_rows() for no rows: refused
+dense_layer_weights() without a layer: refused
+dense_layer_bias() without a layer: refused
