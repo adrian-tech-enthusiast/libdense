@@ -25,9 +25,10 @@ int unit_test_value(const char *name, double actual, double expected, double tol
 /**
  * Compares every value of two arrays and prints the first failure.
  *
- * The check passes when every pair of values agrees within the tolerance. On
- * failure it prints the index, the expected value and the computed value of
- * the first pair that disagrees, and returns the test exit status.
+ * The check passes when every pair of values agrees within the tolerance, so
+ * a value that is "not a number" fails. On failure it prints the index, the
+ * expected value and the computed value of the first pair that disagrees, and
+ * returns the test exit status.
  *
  * @param const char *name
  *   The name of the check, said in plain words.
@@ -46,13 +47,13 @@ int unit_test_value(const char *name, double actual, double expected, double tol
 int unit_test_array(const char *name, const double *actual, const double *expected, int count, double tolerance);
 
 /**
- * Compares every value of two arrays for exact equality and prints the
- * result.
+ * Compares the bytes of every value of two arrays and prints the result.
  *
  * The check passes only when every pair of values is bit-identical, which is
  * what the library's determinism needs: the same generator sequence and the
- * same input must give the same bytes. On failure it prints the index, the
- * two values and returns the test exit status.
+ * same input must give the same bytes. So 0.0 and -0.0 are different here. On
+ * failure it prints the index, the two values and returns the test exit
+ * status.
  *
  * @param const char *name
  *   The name of the check, said in plain words.
