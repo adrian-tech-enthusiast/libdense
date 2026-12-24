@@ -1,8 +1,14 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <test.h>
 #include "../include/dense.h"
 #include "allocation_unit_tests.h"
+
+/**
+ * Room for the name of a check: its text, and two numbers of up to 20 digits.
+ */
+#define NAME_SIZE 128
 
 /**
  * How a job can end.
@@ -126,8 +132,9 @@ static int check_job(const struct allocating_job *job, struct allocator_counter 
       is_right = 0;
     }
   }
-  printf("%s: %zu calls for memory, expected %zu, and each failure is reported\n  Result:   %s\n\n", job->name, call_count, job->call_count, (is_right == 1) ? "Test Passed" : "Test Failed");
-  return (is_right == 1) ? 0 : 1;
+  char name[NAME_SIZE];
+  snprintf(name, sizeof(name), "it asks for memory %zu times (%zu), and reports each failure", job->call_count, call_count);
+  return unit_test_report(job->name, is_right, name);
 }
 
 /** {@inheritdoc} */
