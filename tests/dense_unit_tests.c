@@ -2,8 +2,8 @@
 #include <stdlib.h>
 #include <math.h>
 #include <limits.h>
+#include <test.h>
 #include "../include/dense.h"
-#include "unit_test_callbacks.h"
 #include "unit_test_generators.h"
 #include "dense_unit_tests.h"
 
@@ -98,15 +98,10 @@ static double dense_rows_sum_objective(struct dense_layer *layer, const double *
  *   The refused call, said in plain words.
  *
  * @return int
- *   Returns EXIT_SUCCESS when the call failed, otherwise EXIT_FAILURE.
+ *   The number of failed checks.
  */
 static int check_dense_rows_call_refused(int result, const char *what) {
-  if (result == 1) {
-    printf("dense: the row functions refuse %s\n  Result:   Test Passed\n\n", what);
-    return EXIT_SUCCESS;
-  }
-  printf("dense: the row functions refuse %s\n  Result:   Test Failed\n\n", what);
-  return EXIT_FAILURE;
+  return unit_test_report("the refused call", result == 1, what);
 }
 
 /**
@@ -120,17 +115,14 @@ static int check_dense_rows_call_refused(int result, const char *what) {
  *   The invalid shape, said in plain words.
  *
  * @return int
- *   Returns EXIT_SUCCESS when create rejects the shape, otherwise
- *   EXIT_FAILURE.
+ *   The number of failed checks.
  */
 static int check_dense_create_rejected(int in_features, int out_features, const char *what) {
   // Create must return NULL for the invalid shape.
-  if (dense_layer_create(in_features, out_features) == NULL) {
-    printf("dense: create rejects %s\n  Result:   Test Passed\n\n", what);
-    return EXIT_SUCCESS;
-  }
-  printf("dense: create rejects %s\n  Result:   Test Failed\n\n", what);
-  return EXIT_FAILURE;
+  struct dense_layer *layer = dense_layer_create(in_features, out_features);
+  const int is_refused = (layer == NULL);
+  dense_layer_destroy(layer);
+  return unit_test_report("dense_layer_create() refuses", is_refused, what);
 }
 
 /**
@@ -281,9 +273,8 @@ static int check_dense_init_known_answer(void) {
   failures += unit_test_array("dense: init zeroes the bias", layer_bias, zero_bias, 2, DENSE_TEST_TOLERANCE_KNOWN);
 
   // The library drew exactly one value per weight, and only from the
-  // caller's generator: four draws for four weights. A wrong count differs
-  // by at least one, so the half-unit tolerance admits the right count only.
-  failures += unit_test_value("dense: init drew one value per weight", (double)generator.draw_count, 4.0, 0.5);
+  // caller's generator: four draws for four weights.
+  failures += unit_test_value("dense: init drew one value per weight", (double)generator.draw_count, 4.0, 0.0);
 
   dense_layer_destroy(layer);
   if (failures > 0) {
@@ -987,28 +978,16 @@ static int check_dense_null_layer(void) {
   int failures = 0;
 
   // The weights accessor gives no storage for a NULL layer.
-  if (dense_layer_weights(NULL) != NULL) {
-    printf("dense: weights(NULL) gives no storage\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dense: weights(NULL) gives no storage\n  Result:   Test Passed\n\n");
-  }
+  const double *storage = dense_layer_weights(NULL);
+  failures += unit_test_report("dense_layer_weights()", storage == NULL, "no layer has no weights");
 
   // The bias accessor gives no storage for a NULL layer.
-  if (dense_layer_bias(NULL) != NULL) {
-    printf("dense: bias(NULL) gives no storage\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dense: bias(NULL) gives no storage\n  Result:   Test Passed\n\n");
-  }
+  storage = dense_layer_bias(NULL);
+  failures += unit_test_report("dense_layer_bias()", storage == NULL, "no layer has no bias");
 
   // The init refuses a NULL layer.
-  if (dense_layer_init(NULL, unit_test_stub_uniform, NULL) != 1) {
-    printf("dense: init(NULL) fails\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dense: init(NULL) fails\n  Result:   Test Passed\n\n");
-  }
+  const int status = dense_layer_init(NULL, unit_test_stub_uniform, NULL);
+  failures += unit_test_report("dense_layer_init()", status == 1, "it refuses no layer");
 
   if (failures > 0) {
     return EXIT_FAILURE;
@@ -1073,12 +1052,8 @@ static int check_dense_argument_validation(void) {
   double d_input[2];
   double d_weight[4];
   double d_bias[2];
-  if (dense_functions_refuse_every_null_argument(layer, input, d_output, d_input, d_weight, d_bias, output) == 1) {
-    printf("dense: the functions fail on a NULL argument\n  Result:   Test Passed\n\n");
-  } else {
-    printf("dense: the functions fail on a NULL argument\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  }
+  const int refuses_all = dense_functions_refuse_every_null_argument(layer, input, d_output, d_input, d_weight, d_bias, output);
+  failures += unit_test_report("dense", refuses_all, "the functions refuse each NULL argument");
 
   dense_layer_destroy(layer);
 

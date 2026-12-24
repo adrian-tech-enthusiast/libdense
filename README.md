@@ -5,7 +5,9 @@
 | ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/libdense/actions/workflows/unit-tests.yml) |
 
 A C library with the fully connected layer of neural networks: the output `y = W x + b` from its
-weights and bias, and the gradients of the input, the weights and the bias for training.
+weights and bias, and the gradients of the input, the weights and the bias for training. The
+gradients follow the paper on back-propagation by
+[Rumelhart, Hinton and Williams (1986)](https://doi.org/10.1038/323533a0).
 
 ## Features
 
@@ -17,6 +19,24 @@ weights and bias, and the gradients of the input, the weights and the bias for t
   layer over each row of a block. The gradients of the weights and the bias are summed over the
   rows, and a NULL input gradient is skipped.
 - **Double precision** throughout.
+
+## Standards and papers
+
+| Source | What the library takes from it | Where |
+|---|---|---|
+| Xavier Glorot and Yoshua Bengio, [Understanding the difficulty of training deep feedforward neural networks](https://proceedings.mlr.press/v9/glorot10a.html) (AISTATS, 2010), formula 1 | the range of the first weights, and the bias that starts at 0 | `dense_layer_init()` |
+| David E. Rumelhart, Geoffrey E. Hinton and Ronald J. Williams, [Learning representations by back-propagating errors](https://doi.org/10.1038/323533a0) (Nature, 1986), formula 1 | the output | `dense_layer_forward()` |
+| the same paper, formulas 6 and 7 | the gradients of the weights and of the input | `dense_layer_backward()` |
+
+What is different:
+
+- **The first weights:** Glorot and Bengio call formula 1 a commonly used heuristic. The range that
+  they propose instead is formula 16, which other libraries call Glorot or Xavier initialization.
+  This library has formula 1.
+- **The bias:** in the paper of 1986 it is the weight of an extra input that is always 1. Here it has
+  its own place, with the same results.
+- **No activation function:** the paper sends each output through one (formula 2). This layer ends
+  before that.
 
 ## Requirements
 

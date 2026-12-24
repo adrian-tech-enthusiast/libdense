@@ -1,2 +1,3 @@
 # The libraries this one needs, in dependency order: name, tag, and public or private.
-liballocator v1.0.0 public
+liballocator v1.2.0 public
+libtest v1.1.0 public tests

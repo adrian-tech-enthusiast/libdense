@@ -86,7 +86,7 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
   }
 
   // The bound of the uniform draw: one over the square root of the fan-in,
-  // the in_features.
+  // the in_features. Glorot and Bengio, formula 1.
   double bound = 1.0 / sqrt((double)layer->in_features);
 
   // Draw every weight uniform in [-bound, bound]: the draw u becomes
@@ -119,7 +119,8 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
  */
 static void compute_output_row(const struct dense_layer *layer, const double *input, double *output) {
   // One output value per output feature: the bias, plus the row of weights
-  // for that feature dotted with the input.
+  // for that feature dotted with the input. Rumelhart, Hinton and Williams,
+  // formula 1.
   for (int j = 0; j < layer->out_features; j++) {
     double sum = layer->bias[j];
     for (int i = 0; i < layer->in_features; i++) {
@@ -188,7 +189,8 @@ int dense_layer_backward(const struct dense_layer *layer, const double *input, c
   }
 
   // The weight gradient is the outer product of the output gradient with the
-  // input: d_weight[j][i] = d_output[j] * input[i].
+  // input: d_weight[j][i] = d_output[j] * input[i]. Rumelhart, Hinton and
+  // Williams, formula 6.
   for (int j = 0; j < layer->out_features; j++) {
     for (int i = 0; i < layer->in_features; i++) {
       size_t weight_index = (size_t)j * (size_t)layer->in_features + (size_t)i;
@@ -199,7 +201,7 @@ int dense_layer_backward(const struct dense_layer *layer, const double *input, c
 
   // The input gradient gathers the weight columns: d_input[i] is the sum
   // over the outputs of the weight from input i to that output, times the
-  // output's gradient.
+  // output's gradient. Rumelhart, Hinton and Williams, formula 7.
   for (int i = 0; i < layer->in_features; i++) {
     double sum = 0.0;
     for (int j = 0; j < layer->out_features; j++) {

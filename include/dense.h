@@ -1,3 +1,21 @@
+/**
+ * @file dense.h
+ * @brief The fully connected layer of neural networks: its output, and the
+ * gradients for training.
+ *
+ * The range of the first weights is formula 1 of Glorot and Bengio. The output
+ * and the gradients are formulas 1, 6 and 7 of Rumelhart, Hinton and Williams.
+ * Each function names its own.
+ *
+ * @see https://proceedings.mlr.press/v9/glorot10a.html
+ *   Glorot, X. and Bengio, Y. (2010). Understanding the difficulty of training
+ *   deep feedforward neural networks. Proceedings of Machine Learning Research,
+ *   9, 249-256.
+ * @see https://doi.org/10.1038/323533a0
+ *   Rumelhart, D. E., Hinton, G. E. and Williams, R. J. (1986). Learning
+ *   representations by back-propagating errors. Nature, 323, 533-536.
+ */
+
 #ifndef DENSE_H
 #define DENSE_H
 
@@ -87,6 +105,9 @@ void dense_layer_destroy(struct dense_layer *layer);
  * (a value in [0, 1)) becomes -bound + u * 2 * bound. The bias is set to
  * zero. Call it again to redraw the weights and reset the bias.
  *
+ * This is formula 1 of Glorot and Bengio, which they call a commonly used
+ * heuristic. It is not the initialization that they propose, formula 16.
+ *
  * The generator is the caller's: double (*uniform)(void *state) returns a
  * value in [0, 1), and state is passed back to it unchanged (NULL allowed).
  * The library keeps no global state.
@@ -100,6 +121,9 @@ void dense_layer_destroy(struct dense_layer *layer);
  *
  * @return int
  *   Returns 0 on success, 1 on error (a NULL layer or generator).
+ *
+ * @see https://proceedings.mlr.press/v9/glorot10a.html
+ *   Glorot and Bengio, 2010, formula 1.
  */
 int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state);
 
@@ -107,6 +131,10 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
  * Forward pass: y = W * x + b.
  *
  * Formula: y_j = b_j + sum_i W[j * in_features + i] * x_i
+ *
+ * This is formula 1 of Rumelhart, Hinton and Williams. The bias is there the
+ * weight of an extra input that is always 1. Their formula 2, which each output
+ * then goes through, is not part of this layer.
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
@@ -117,6 +145,9 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
  *
  * @return int
  *   Returns 0 on success, 1 on error (a NULL argument).
+ *
+ * @see https://doi.org/10.1038/323533a0
+ *   Rumelhart, Hinton and Williams, 1986, formula 1.
  */
 int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output);
 
@@ -129,6 +160,9 @@ int dense_layer_forward(const struct dense_layer *layer, const double *input, do
  * Formula: d_bias_j = d_output_j
  * Formula: d_weight[j * in_features + i] = d_output_j * input_i
  * Formula: d_input_i = sum_j W[j * in_features + i] * d_output_j
+ *
+ * The weights' gradient is formula 6 of Rumelhart, Hinton and Williams, and the
+ * input's is formula 7. The bias has formula 6 with an input of 1.
  *
  * The gradients are written into the caller-provided buffers (the weight
  * gradient row-major, like the weights themselves); the caller accumulates
@@ -154,6 +188,8 @@ int dense_layer_forward(const struct dense_layer *layer, const double *input, do
  *   Returns 0 on success, 1 on error (a NULL argument).
  *
  * @see dense_layer_forward
+ * @see https://doi.org/10.1038/323533a0
+ *   Rumelhart, Hinton and Williams, 1986, formulas 6 and 7.
  */
 int dense_layer_backward(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias);
 
