@@ -284,6 +284,42 @@ static int check_dense_init_known_answer(void) {
 }
 
 /**
+ * Checks that the inputs, and not the outputs, set the range of the init.
+ *
+ * With as many inputs as outputs both give the same range.
+ *
+ * @return int
+ *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
+ */
+static int check_dense_init_uses_the_inputs(void) {
+  // Hand-computed for 4 inputs and 1 output: the bound is 1/sqrt(4) = 0.5, so
+  // each draw u becomes u - 0.5. The outputs would give a bound of 1.
+  const double draws[] = {0.0, 0.25, 0.5, 0.75};
+  struct unit_test_generator generator;
+  unit_test_generator_init(&generator, draws, 4);
+
+  struct dense_layer *layer = dense_layer_create(4, 1);
+  if (layer == NULL) {
+    fprintf(stderr, "Error: the test could not create the dense layer.\n");
+    return EXIT_FAILURE;
+  }
+  if (dense_layer_init(layer, unit_test_stub_uniform, &generator) != 0) {
+    fprintf(stderr, "Error: the init failed in the test.\n");
+    dense_layer_destroy(layer);
+    return EXIT_FAILURE;
+  }
+  const double expected[] = {-0.5, -0.25, 0.0, 0.25};
+  const double *layer_weights = dense_layer_weights(layer);
+  int failures = unit_test_array("dense: the number of inputs sets the range of the init", layer_weights, expected, 4, DENSE_TEST_TOLERANCE_KNOWN);
+
+  dense_layer_destroy(layer);
+  if (failures > 0) {
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
+}
+
+/**
  * Checks the backward pass against hand-computed gradients.
  *
  * @return int
@@ -1080,6 +1116,9 @@ int run_dense_unit_tests(void) {
     failures = failures + 1;
   }
   if (check_dense_init_known_answer() == EXIT_FAILURE) {
+    failures = failures + 1;
+  }
+  if (check_dense_init_uses_the_inputs() == EXIT_FAILURE) {
     failures = failures + 1;
   }
   if (check_dense_backward_known_answer() == EXIT_FAILURE) {
