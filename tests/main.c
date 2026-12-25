@@ -5,6 +5,7 @@
 #include <test.h>
 #include "allocation_unit_tests.h"
 #include "dense_unit_tests.h"
+#include "rows_unit_tests.h"
 
 /**
  * Room for the name of a check: its text, and two numbers of up to 20 digits.
@@ -30,7 +31,8 @@ int main(void) {
   }
 
   int (*groups[])(void) = {
-    run_dense_unit_tests
+    run_dense_unit_tests,
+    run_rows_unit_tests
   };
   for (size_t i = 0; i < sizeof(groups) / sizeof(groups[0]); i++) {
     const int status = groups[i]();

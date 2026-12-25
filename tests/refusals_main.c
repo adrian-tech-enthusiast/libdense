@@ -153,6 +153,28 @@ static void refuse_backward_rows(const struct dense_layer *layer) {
 }
 
 /**
+ * Calls dense_add_products() with each argument that is refused.
+ */
+static void refuse_add_products(void) {
+  const double factor = 2.0;
+  const double row = 3.0;
+  double sum = 1.0;
+  const struct dense_products complete = {.factors = &factor, .factor_step = 1, .rows = &row, .row_step = 1, .count = 1};
+  int status = dense_add_products(NULL, &sum, 1);
+  print_refusal("dense_add_products() without the products", status);
+  status = dense_add_products(&complete, NULL, 1);
+  print_refusal("dense_add_products() without the sums", status);
+  struct dense_products without_factors = complete;
+  without_factors.factors = NULL;
+  status = dense_add_products(&without_factors, &sum, 1);
+  print_refusal("dense_add_products() without the factors", status);
+  struct dense_products without_rows = complete;
+  without_rows.rows = NULL;
+  status = dense_add_products(&without_rows, &sum, 1);
+  print_refusal("dense_add_products() without the rows", status);
+}
+
+/**
  * Calls every other function with each argument that is refused.
  *
  * @return int
@@ -171,6 +193,7 @@ static int refuse_calls(void) {
   refuse_forward(layer);
   refuse_backward(layer);
   refuse_backward_rows(layer);
+  refuse_add_products();
   dense_layer_destroy(layer);
 
   const double *values = dense_layer_weights(NULL);

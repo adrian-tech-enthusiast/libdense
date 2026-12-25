@@ -24,5 +24,9 @@ dense_layer_backward_rows() without the output's gradient: refused
 dense_layer_backward_rows() without a place for the weights' gradient: refused
 dense_layer_backward_rows() without a place for the bias' gradient: refused
 dense_layer_backward_rows() for no rows: refused
+dense_add_products() without the products: refused
+dense_add_products() without the sums: refused
+dense_add_products() without the factors: refused
+dense_add_products() without the rows: refused
 dense_layer_weights() without a layer: refused
 dense_layer_bias() without a layer: refused

@@ -17,7 +17,8 @@ gradients follow the paper on back-propagation by
   the library holds no global state, and the same numbers give the same weights.
 - **Many rows at once:** `dense_layer_forward_rows()` and `dense_layer_backward_rows()` run the
   layer over each row of a block. The gradients of the weights and the bias are summed over the
-  rows, and a NULL input gradient is skipped.
+  rows, and a NULL input gradient is skipped. Both calculate several sums at once, and each sum still
+  adds its products in the order of the formula, so the results don't depend on it.
 - **Double precision** throughout.
 
 ## Standards and papers
@@ -157,6 +158,7 @@ Each function is described in [`include/dense.h`](include/dense.h).
 | `int dense_layer_backward(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias)` | The gradients of the input, the weights and the bias; 0 on success, 1 on a NULL argument. |
 | `int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows)` | The forward pass over each of the `rows` rows of a row-major block; 0 on success, 1 on a NULL argument or on `rows` below 1. |
 | `int dense_layer_backward_rows(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows)` | The gradients summed over the rows, each sum starting at 0.0; a NULL `d_input` skips the input gradient; 0 on success, 1 on another NULL argument or on `rows` below 1. |
+| `int dense_add_products(const struct dense_products *products, double *sums, size_t width)` | Adds the products of some rows with their factors to a row of `width` sums, in the order of the rows. The struct names the rows, the factors, their steps and their count. 0 on success, 1 on a NULL argument or a NULL pointer in the struct. |
 | `double *dense_layer_weights(struct dense_layer *layer)` | The `out_features x in_features` row-major weights; NULL for a NULL layer. |
 | `double *dense_layer_bias(struct dense_layer *layer)` | The `out_features` bias values; NULL for a NULL layer. |
 
