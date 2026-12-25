@@ -19,6 +19,8 @@
 #ifndef DENSE_H
 #define DENSE_H
 
+#include <stddef.h>
+
 /**
  * Dense (fully connected) layer structure definition.
  *
@@ -192,6 +194,69 @@ int dense_layer_forward(const struct dense_layer *layer, const double *input, do
  *   Rumelhart, Hinton and Williams, 1986, formulas 6 and 7.
  */
 int dense_layer_backward(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias);
+
+/**
+ * Some rows of values and a factor for each of them: what dense_add_products() adds up.
+ *
+ * The rows and the factors can be parts of larger blocks, so each has its own step.
+ */
+struct dense_products {
+  /**
+   * The factors, one per row.
+   *
+   * @var const double *factors.
+   */
+  const double *factors;
+
+  /**
+   * The number of values from one factor to the next: 1 when they stand side by side.
+   *
+   * @var size_t factor_step.
+   */
+  size_t factor_step;
+
+  /**
+   * The first value of the first row.
+   *
+   * @var const double *rows.
+   */
+  const double *rows;
+
+  /**
+   * The number of values from the start of one row to the start of the next.
+   *
+   * @var size_t row_step.
+   */
+  size_t row_step;
+
+  /**
+   * The number of rows. With 0 the sums stay as they are.
+   *
+   * @var size_t count.
+   */
+  size_t count;
+};
+
+/**
+ * Add the products of the rows with their factors to a row of sums.
+ *
+ * Formula: sums[i] = sums[i] + sum_r factors[r * factor_step] * rows[r * row_step + i]
+ *
+ * Each sum adds its products one at a time, in the order of the rows. So the result is the
+ * same, bit for bit, as that of a loop over the rows for one sum after the other. This
+ * function calculates the sums side by side, which is several times faster.
+ *
+ * @param const struct dense_products *products
+ *   The rows and their factors.
+ * @param double *sums
+ *   The sums, width values. They must not overlap with the rows or the factors.
+ * @param size_t width
+ *   The number of sums.
+ *
+ * @return int
+ *   Returns 0 on success, 1 on error (a NULL argument, or a NULL pointer in the struct).
+ */
+int dense_add_products(const struct dense_products *products, double *sums, size_t width);
 
 /**
  * Forward pass over the rows: the layer applied to every row of a block.
