@@ -48,7 +48,7 @@ static int is_shape_allowed(int in_features, int out_features) {
 }
 
 /** {@inheritdoc} */
-struct dense_layer *dense_layer_create(int in_features, int out_features) {
+struct dense_layer* dense_layer_create(int in_features, int out_features) {
   if (!is_shape_allowed(in_features, out_features)) {
     return NULL;
   }
@@ -92,11 +92,11 @@ int dense_layer_out_features(const struct dense_layer *layer) {
 }
 
 /** {@inheritdoc} */
-double *dense_layer_weights(const struct dense_layer *layer) {
+double* dense_layer_weights(const struct dense_layer *layer) {
   return (layer == NULL) ? NULL : layer->weights;
 }
 
 /** {@inheritdoc} */
-double *dense_layer_bias(const struct dense_layer *layer) {
+double* dense_layer_bias(const struct dense_layer *layer) {
   return (layer == NULL) ? NULL : layer->bias;
 }

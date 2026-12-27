@@ -389,7 +389,7 @@ static int compare_single_row(int inputs, double d_output) {
   int is_d_input_same = have_same_bits(d_input, expected, (size_t)inputs);
   int is_d_weight_same = have_same_bits(d_weight, expected, (size_t)inputs);
   dense_layer_destroy(layer);
-  return (status == 0 && is_d_input_same && is_d_weight_same) ? 0 : 1;
+  return (status == 0 && is_d_input_same != 0 && is_d_weight_same != 0) ? 0 : 1;
 }
 
 /**

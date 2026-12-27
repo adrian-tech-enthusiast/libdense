@@ -86,7 +86,7 @@ typedef double (*dense_uniform_function)(void *state);
  *
  * @see dense_layer_init()
  */
-struct dense_layer *dense_layer_create(int in_features, int out_features);
+struct dense_layer* dense_layer_create(int in_features, int out_features);
 
 /**
  * Free the memory associated to a dense layer.
@@ -392,7 +392,7 @@ int dense_layer_out_features(const struct dense_layer *layer);
  *   The out_features x in_features weights, row-major. They belong to the layer. NULL for a
  *   NULL layer.
  */
-double *dense_layer_weights(const struct dense_layer *layer);
+double* dense_layer_weights(const struct dense_layer *layer);
 
 /**
  * Give the bias of a layer, to read and to write it.
@@ -403,6 +403,6 @@ double *dense_layer_weights(const struct dense_layer *layer);
  * @return double*
  *   The out_features values. They belong to the layer. NULL for a NULL layer.
  */
-double *dense_layer_bias(const struct dense_layer *layer);
+double* dense_layer_bias(const struct dense_layer *layer);
 
 #endif // DENSE_H

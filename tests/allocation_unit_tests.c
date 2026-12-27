@@ -9,7 +9,6 @@
 #include <test.h>
 #include "../include/dense.h"
 #include "allocation_unit_tests.h"
-#include "test_memory.h"
 
 /**
  * How often a new layer asks for memory: for itself, for its weights and for its bias.
@@ -86,14 +85,14 @@ static enum allocator_job_result run_passes(void *context) {
  *
  * @param const char *subject
  *   What the job is.
- * @param allocator_job job
+ * @param allocator_job_function job
  *   The job.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_job(const char *subject, allocator_job job) {
-  struct allocator_counter *counter = test_memory_counter();
+static int check_job(const char *subject, allocator_job_function job) {
+  struct allocator_counter *counter = allocator_counter_of_program();
   struct allocator_counter_report report = allocator_counter_fail_each(counter, job, NULL, MOST_ROUNDS);
   int failure_count = unit_test_report(subject, report.failed_count == REQUEST_COUNT, "asks for memory three times");
   return failure_count + unit_test_report(subject, report.wrong_count == 0, "says when memory is missing, and leaves no block");

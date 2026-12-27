@@ -20,7 +20,7 @@
  *   The layer, which dense_layer_destroy() frees. NULL when the memory or a place is missing,
  *   and a failed check says so.
  */
-struct dense_layer *create_zero_layer(int in_features, int out_features);
+struct dense_layer* create_zero_layer(int in_features, int out_features);
 
 /**
  * Create a layer with these parameters.
@@ -37,6 +37,6 @@ struct dense_layer *create_zero_layer(int in_features, int out_features);
  * @return struct dense_layer*
  *   The layer, as create_zero_layer() gives it.
  */
-struct dense_layer *create_test_layer(int in_features, int out_features, const double *weights, const double *bias);
+struct dense_layer* create_test_layer(int in_features, int out_features, const double *weights, const double *bias);
 
 #endif // TEST_LAYERS_H
