@@ -147,12 +147,12 @@ int dense_layer_out_features(const struct dense_layer *layer) {
 }
 
 /** {@inheritdoc} */
-double *dense_layer_weights(struct dense_layer *layer) {
+double *dense_layer_weights(const struct dense_layer *layer) {
   return (layer == NULL) ? NULL : layer->weights;
 }
 
 /** {@inheritdoc} */
-double *dense_layer_bias(struct dense_layer *layer) {
+double *dense_layer_bias(const struct dense_layer *layer) {
   return (layer == NULL) ? NULL : layer->bias;
 }
 

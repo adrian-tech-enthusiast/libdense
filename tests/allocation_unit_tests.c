@@ -38,6 +38,10 @@ static enum allocator_job_result create_layer(void *context) {
   }
   const double *weights = dense_layer_weights(layer);
   const double *bias = dense_layer_bias(layer);
+  if (weights == NULL || bias == NULL) {
+    dense_layer_destroy(layer);
+    return ALLOCATOR_JOB_WRONG;
+  }
   int is_zero = weights[0] == 0.0 && weights[1] == 0.0 && bias[0] == 0.0;
   dense_layer_destroy(layer);
   return (is_zero == 1) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;

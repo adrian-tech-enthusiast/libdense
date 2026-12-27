@@ -3,339 +3,133 @@
  * @brief The tests of calls whose arrays share memory.
  *
  * An array that a call writes may not share a value with another one: a result would be
- * written over a number that is still needed. All arrays stand in one room here, those of
- * the layer too, so each one can begin inside each other one.
+ * written over a number that is still needed. The weights and the bias of the layer are such
+ * arrays too, so each test makes a layer whose values stand where the check wants them.
  */
 
 #include <stddef.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <test.h>
 #include "../include/dense.h"
 #include "../src/layer.h"
 #include "shared_memory_unit_tests.h"
 
 /**
- * The shape of the layer, and the number of rows. All are different, so that no size is
- * right by accident.
+ * The shape of the layer, and the number of rows. No two of them, of their products and of
+ * their sums are the same, so that no size is right by accident.
  */
-#define INPUTS 2
-#define OUTPUTS 3
+#define INPUTS 3
+#define OUTPUTS 5
 #define ROWS 4
 
 /**
- * The most arrays of one call.
+ * The arrays of the forward pass for one row.
  */
-#define MOST_ARRAYS 7
-
-/**
- * The values between the starts of two arrays in the room: more than two arrays need when one
- * begins at the last value of the other.
- */
-#define PLACE_SIZE 32
-
-/**
- * The number of values in the room.
- */
-#define ROOM_SIZE (MOST_ARRAYS * PLACE_SIZE)
-
-/**
- * The room for the name of a check.
- */
-#define NAME_SIZE 120
-
-/**
- * An array of a call.
- */
-struct call_array {
-
-  /**
-   * What it is.
-   *
-   * @var const char *name.
-   */
-  const char *name;
-
-  /**
-   * The number of its values.
-   *
-   * @var size_t size.
-   */
-  size_t size;
+static const struct unit_test_shared_array forward_arrays[] = {
+  {.name = "the input", .count = INPUTS},
+  {.name = "the weights", .count = OUTPUTS * INPUTS},
+  {.name = "the bias", .count = OUTPUTS},
+  {.name = "the output", .count = OUTPUTS, .is_written = 1},
 };
 
 /**
- * A function, and the arrays of a call.
+ * The arrays of the forward pass for several rows.
  */
-struct array_call {
-
-  /**
-   * The name of the function.
-   *
-   * @var const char *name.
-   */
-  const char *name;
-
-  /**
-   * Call the function with its arrays at these places.
-   *
-   * @var int (*run)(double *const *places).
-   */
-  int (*run)(double *const *places);
-
-  /**
-   * The arrays, first those that the function only reads.
-   *
-   * @var struct call_array arrays[MOST_ARRAYS].
-   */
-  struct call_array arrays[MOST_ARRAYS];
-
-  /**
-   * The number of arrays.
-   *
-   * @var size_t array_count.
-   */
-  size_t array_count;
-
-  /**
-   * The first array that the function writes.
-   *
-   * @var size_t first_written.
-   */
-  size_t first_written;
+static const struct unit_test_shared_array forward_rows_arrays[] = {
+  {.name = "the input", .count = ROWS * INPUTS},
+  {.name = "the weights", .count = OUTPUTS * INPUTS},
+  {.name = "the bias", .count = OUTPUTS},
+  {.name = "the output", .count = ROWS * OUTPUTS, .is_written = 1},
 };
 
 /**
- * Give a layer whose parameters stand in the room.
- *
- * @param double *weights
- *   The place of the weights.
- * @param double *bias
- *   The place of the bias.
- *
- * @return struct dense_layer
- *   The layer.
+ * The arrays of the backward pass for one row.
  */
-static struct dense_layer layer_of(double *weights, double *bias) {
-  return (struct dense_layer){.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = ROWS, .weights = weights, .bias = bias};
-}
+static const struct unit_test_shared_array backward_arrays[] = {
+  {.name = "the input", .count = INPUTS},
+  {.name = "d_output", .count = OUTPUTS},
+  {.name = "the weights", .count = OUTPUTS * INPUTS},
+  {.name = "the bias", .count = OUTPUTS},
+  {.name = "d_input", .count = INPUTS, .is_written = 1},
+  {.name = "d_weight", .count = OUTPUTS * INPUTS, .is_written = 1},
+  {.name = "d_bias", .count = OUTPUTS, .is_written = 1},
+};
 
 /**
- * Give the arrays of a backward pass.
- *
- * @param double *const *places
- *   The places, in the order of backward_arrays.
- *
- * @return struct dense_backward_pass
- *   The arrays.
+ * The arrays of the backward pass for several rows.
  */
-static struct dense_backward_pass pass_of(double *const *places) {
-  return (struct dense_backward_pass){.input = places[0], .d_output = places[1], .d_input = places[4], .d_weight = places[5], .d_bias = places[6]};
-}
+static const struct unit_test_shared_array backward_rows_arrays[] = {
+  {.name = "the input", .count = ROWS * INPUTS},
+  {.name = "d_output", .count = ROWS * OUTPUTS},
+  {.name = "the weights", .count = OUTPUTS * INPUTS},
+  {.name = "the bias", .count = OUTPUTS},
+  {.name = "d_input", .count = ROWS * INPUTS, .is_written = 1},
+  {.name = "d_weight", .count = OUTPUTS * INPUTS, .is_written = 1},
+  {.name = "d_bias", .count = OUTPUTS, .is_written = 1},
+};
 
 /**
- * Run the forward pass for one row.
+ * The arrays of dense_add_products(), as run_add_products() calls it: 3 rows with 5 values from
+ * one to the next, with 3 from one factor to the next, and 4 sums. The last row and the last
+ * factor end where their last value stands, and not a whole step behind their start.
+ */
+static const struct unit_test_shared_array products_arrays[] = {
+  {.name = "the factors", .count = 7},
+  {.name = "the rows", .count = 14},
+  {.name = "the sums", .count = 4, .is_written = 1},
+};
+
+/**
+ * Run the forward pass.
  *
- * @param double *const *places
+ * @param void *const *arrays
  *   The places of the input, the weights, the bias and the output.
+ * @param void *context
+ *   The number of rows, an int.
  *
  * @return int
  *   What the function returned.
  */
-static int run_forward(double *const *places) {
-  struct dense_layer layer = layer_of(places[1], places[2]);
-  return dense_layer_forward(&layer, places[0], places[3]);
+static int run_forward(void *const *arrays, void *context) {
+  const int *rows = context;
+  const struct dense_layer layer = {.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = ROWS, .weights = arrays[1], .bias = arrays[2]};
+  return (*rows == 1) ? dense_layer_forward(&layer, arrays[0], arrays[3]) : dense_layer_forward_rows(&layer, arrays[0], arrays[3], *rows);
 }
 
 /**
- * Run the forward pass for several rows.
+ * Run the backward pass.
  *
- * @param double *const *places
- *   The places of the input, the weights, the bias and the output.
- *
- * @return int
- *   What the function returned.
- */
-static int run_forward_rows(double *const *places) {
-  struct dense_layer layer = layer_of(places[1], places[2]);
-  return dense_layer_forward_rows(&layer, places[0], places[3], ROWS);
-}
-
-/**
- * Run the backward pass for one row.
- *
- * @param double *const *places
- *   The places of the input, the output's gradient, the weights, the bias, and the three
+ * @param void *const *arrays
+ *   The places of the input, the gradient of the output, the weights, the bias, and the three
  *   gradients.
+ * @param void *context
+ *   The number of rows, an int.
  *
  * @return int
  *   What the function returned.
  */
-static int run_backward(double *const *places) {
-  struct dense_layer layer = layer_of(places[2], places[3]);
-  struct dense_backward_pass pass = pass_of(places);
-  return dense_layer_backward(&layer, &pass);
+static int run_backward(void *const *arrays, void *context) {
+  const int *rows = context;
+  const struct dense_layer layer = {.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = ROWS, .weights = arrays[2], .bias = arrays[3]};
+  const struct dense_backward_pass pass = {.input = arrays[0], .d_output = arrays[1], .d_input = arrays[4], .d_weight = arrays[5], .d_bias = arrays[6]};
+  return (*rows == 1) ? dense_layer_backward(&layer, &pass) : dense_layer_backward_rows(&layer, &pass, *rows);
 }
 
 /**
- * Run the backward pass for several rows.
+ * Add products to a row of sums.
  *
- * @param double *const *places
- *   The places of the input, the output's gradient, the weights, the bias, and the three
- *   gradients.
- *
- * @return int
- *   What the function returned.
- */
-static int run_backward_rows(double *const *places) {
-  struct dense_layer layer = layer_of(places[2], places[3]);
-  struct dense_backward_pass pass = pass_of(places);
-  return dense_layer_backward_rows(&layer, &pass, ROWS);
-}
-
-/**
- * Add the products of 3 rows with 5 values from one to the next, and with 2 from one factor
- * to the next, to 4 sums.
- *
- * @param double *const *places
+ * @param void *const *arrays
  *   The places of the factors, the rows and the sums.
+ * @param void *context
+ *   Not used.
  *
  * @return int
  *   What the function returned.
  */
-static int run_add_products(double *const *places) {
-  const struct dense_products products = {.factors = places[0], .factor_step = 2, .rows = places[1], .row_step = 5, .count = 3};
-  return dense_add_products(&products, places[2], 4);
-}
-
-/**
- * The calls. The last row and the last factor of dense_add_products() end where their last
- * value stands, and not a whole step behind their start.
- */
-static const struct array_call calls[] = {
-  {"dense_layer_forward()", run_forward, {{"the input", INPUTS}, {"the weights", OUTPUTS * INPUTS}, {"the bias", OUTPUTS}, {"the output", OUTPUTS}}, 4, 3},
-  {"dense_layer_forward_rows()", run_forward_rows, {{"the input", ROWS * INPUTS}, {"the weights", OUTPUTS * INPUTS}, {"the bias", OUTPUTS}, {"the output", ROWS * OUTPUTS}}, 4, 3},
-  {"dense_layer_backward()", run_backward, {{"the input", INPUTS}, {"d_output", OUTPUTS}, {"the weights", OUTPUTS * INPUTS}, {"the bias", OUTPUTS}, {"d_input", INPUTS}, {"d_weight", OUTPUTS * INPUTS}, {"d_bias", OUTPUTS}}, 7, 4},
-  {"dense_layer_backward_rows()", run_backward_rows, {{"the input", ROWS * INPUTS}, {"d_output", ROWS * OUTPUTS}, {"the weights", OUTPUTS * INPUTS}, {"the bias", OUTPUTS}, {"d_input", ROWS * INPUTS}, {"d_weight", OUTPUTS * INPUTS}, {"d_bias", OUTPUTS}}, 7, 4},
-  {"dense_add_products()", run_add_products, {{"the factors", 5}, {"the rows", 14}, {"the sums", 4}}, 3, 2},
-};
-
-/**
- * Give each array a place of its own, far from the others, and fill the room.
- *
- * @param double *room
- *   The room, ROOM_SIZE values.
- * @param double **places
- *   The places, MOST_ARRAYS of them.
- */
-static void place_apart(double *room, double **places) {
-  for (int i = 0; i < ROOM_SIZE; i++) {
-    room[i] = 1.0 + (0.25 * i);
-  }
-  for (size_t i = 0; i < MOST_ARRAYS; i++) {
-    places[i] = &room[i * PLACE_SIZE];
-  }
-}
-
-/**
- * Tell whether a call is refused, and leaves every value as it is.
- *
- * @param const struct array_call *call
- *   The call.
- * @param const double *room
- *   The room, with all arrays.
- * @param double *const *places
- *   The places of the arrays.
- *
- * @return int
- *   1 when it does; otherwise 0.
- */
-static int is_refused(const struct array_call *call, const double *room, double *const *places) {
-  double before[ROOM_SIZE];
-  memcpy(before, room, sizeof(before));
-  int status = call->run(places);
-  int change_count = 0;
-  for (int i = 0; i < ROOM_SIZE; i++) {
-    change_count += room[i] != before[i];
-  }
-  return status == 1 && change_count == 0;
-}
-
-/**
- * Check that two arrays of a call can't share memory: with the same start, with the first one
- * at the last value of the second one, and the other way around.
- *
- * @param const struct array_call *call
- *   The call.
- * @param size_t written
- *   An array that the call writes.
- * @param size_t other
- *   An array before it.
- *
- * @return int
- *   How many checks failed.
- */
-static int check_pair(const struct array_call *call, size_t written, size_t other) {
-  double room[ROOM_SIZE];
-  double *places[MOST_ARRAYS];
-  place_apart(room, places);
-  places[written] = places[other];
-  int refused_count = is_refused(call, room, places);
-  place_apart(room, places);
-  places[written] = &places[other][call->arrays[other].size - 1];
-  refused_count += is_refused(call, room, places);
-  place_apart(room, places);
-  places[other] = &places[written][call->arrays[written].size - 1];
-  refused_count += is_refused(call, room, places);
-  char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "refuses %s and %s in one place, and with one value in common", call->arrays[written].name, call->arrays[other].name);  // The room is enough for each name.
-  return unit_test_report(call->name, refused_count == 3, name);
-}
-
-/**
- * Check that two arrays of a call can stand side by side, in both orders.
- *
- * @param const struct array_call *call
- *   The call.
- * @param size_t written
- *   An array that the call writes.
- * @param size_t other
- *   An array before it.
- *
- * @return int
- *   How many checks failed.
- */
-static int check_neighbours(const struct array_call *call, size_t written, size_t other) {
-  double room[ROOM_SIZE];
-  double *places[MOST_ARRAYS];
-  place_apart(room, places);
-  places[written] = &places[other][call->arrays[other].size];
-  int status_behind = call->run(places);
-  place_apart(room, places);
-  places[other] = &places[written][call->arrays[written].size];
-  int status_before = call->run(places);
-  char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "takes %s and %s side by side", call->arrays[written].name, call->arrays[other].name);  // The room is enough for each name.
-  return unit_test_report(call->name, status_behind == 0 && status_before == 0, name);
-}
-
-/**
- * Check a call that reads two arrays at one place: nothing is written there.
- *
- * @param const struct array_call *call
- *   The call.
- *
- * @return int
- *   How many checks failed.
- */
-static int check_shared_reading(const struct array_call *call) {
-  double room[ROOM_SIZE];
-  double *places[MOST_ARRAYS];
-  place_apart(room, places);
-  places[1] = places[0];
-  int status = call->run(places);
-  return unit_test_report(call->name, status == 0, "takes one place for two arrays that it only reads");
+static int run_add_products(void *const *arrays, void *context) {
+  (void)context;
+  const struct dense_products products = {.factors = arrays[0], .factor_step = 3, .rows = arrays[1], .row_step = 5, .count = 3};
+  return dense_add_products(&products, arrays[2], 4);
 }
 
 /**
@@ -363,16 +157,18 @@ static int check_gaps(void) {
 
 /** {@inheritdoc} */
 int run_shared_memory_unit_tests(void) {
+  int one_row = 1;
+  int several_rows = ROWS;
+  const struct unit_test_shared_call calls[] = {
+    {.name = "dense_layer_forward()", .run = run_forward, .context = &one_row, .arrays = forward_arrays, .array_count = 4},
+    {.name = "dense_layer_forward_rows()", .run = run_forward, .context = &several_rows, .arrays = forward_rows_arrays, .array_count = 4},
+    {.name = "dense_layer_backward()", .run = run_backward, .context = &one_row, .arrays = backward_arrays, .array_count = 7},
+    {.name = "dense_layer_backward_rows()", .run = run_backward, .context = &several_rows, .arrays = backward_rows_arrays, .array_count = 7},
+    {.name = "dense_add_products()", .run = run_add_products, .arrays = products_arrays, .array_count = 3},
+  };
   int failure_count = check_gaps();
   for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
-    const struct array_call *call = &calls[i];
-    for (size_t written = call->first_written; written < call->array_count; written++) {
-      for (size_t other = 0; other < written; other++) {
-        failure_count += check_pair(call, written, other);
-        failure_count += check_neighbours(call, written, other);
-      }
-    }
-    failure_count += check_shared_reading(call);
+    failure_count += unit_test_shared_memory(&calls[i]);
   }
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
