@@ -1,8 +1,10 @@
 /**
  * @file rows_unit_tests.c
- * @brief The tests that compare the functions for several rows with plain loops, bit for bit.
+ * @brief The tests that compare the functions for several rows with plain loops, and the loop for
+ *   a single row with the blocks, bit for bit.
  */
 
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -334,6 +336,87 @@ static int check_shapes(void) {
 }
 
 /**
+ * A gradient of the output, for the tests of a single row.
+ */
+struct single_row_case {
+
+  /**
+   * What it is.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+
+  /**
+   * The gradient.
+   *
+   * @var double d_output.
+   */
+  double d_output;
+};
+
+/**
+ * Compare the gradients of a layer with one output for a single row, which has a loop of its own,
+ * with the sums of dense_add_products(), which goes through the blocks. The input has zeros of
+ * both signs, an infinity and NaN.
+ *
+ * @param int inputs
+ *   The number of inputs, at most MAX_INPUTS.
+ * @param double d_output
+ *   The gradient of the output.
+ *
+ * @return int
+ *   0 when every bit is the same; otherwise 1.
+ */
+static int compare_single_row(int inputs, double d_output) {
+  static const double numbers[] = {1.5, -0.0, INFINITY, -3e-5, 0.0, NAN, -2e3};
+  double d_input[MAX_INPUTS];
+  double d_weight[MAX_INPUTS];
+  double d_bias[1];
+  double expected[MAX_INPUTS] = {0.0};
+  struct dense_layer *layer = create_zero_layer(inputs, 1);
+  if (layer == NULL) {
+    return 1;
+  }
+  for (int i = 0; i < inputs; i++) {
+    layer->weights[i] = numbers[(size_t)i % (sizeof(numbers) / sizeof(numbers[0]))];
+  }
+  // The weights are the input too, so that both gradients have the same products.
+  const struct dense_backward_pass pass = {.input = layer->weights, .d_output = &d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  const struct dense_products products = {.factors = &d_output, .factor_step = 1, .rows = layer->weights, .row_step = (size_t)inputs, .count = 1};
+  int status = dense_layer_backward_rows(layer, &pass, 1);
+  status += dense_add_products(&products, expected, (size_t)inputs);
+  int is_d_input_same = have_same_bits(d_input, expected, (size_t)inputs);
+  int is_d_weight_same = have_same_bits(d_weight, expected, (size_t)inputs);
+  dense_layer_destroy(layer);
+  return (status == 0 && is_d_input_same && is_d_weight_same) ? 0 : 1;
+}
+
+/**
+ * Check the loop for a single row: every number of inputs, with gradients of each kind.
+ *
+ * @return int
+ *   The number of failed checks.
+ */
+static int check_single_rows(void) {
+  static const struct single_row_case cases[] = {
+    {"gives the bits of the blocks", 0.75},
+    {"gives the bits of the blocks for a gradient of -0.0", -0.0},
+    {"gives the bits of the blocks for an infinite gradient", -INFINITY},
+    {"gives the bits of the blocks for a gradient of NaN", NAN},
+  };
+  int failure_count = 0;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    int wrong_count = 0;
+    for (int inputs = 1; inputs <= MAX_INPUTS; inputs++) {
+      wrong_count += compare_single_row(inputs, cases[i].d_output);
+    }
+    failure_count += unit_test_report("a single row", wrong_count == 0, cases[i].name);
+  }
+  return failure_count;
+}
+
+/**
  * Call dense_add_products() for rows and factors that stand apart, and compare the sums with
  * plain loops. Nothing beside the sums may change.
  *
@@ -396,6 +479,7 @@ static int check_add_products(void) {
 /** {@inheritdoc} */
 int run_rows_unit_tests(void) {
   int failure_count = check_shapes();
+  failure_count += check_single_rows();
   failure_count += check_add_products();
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

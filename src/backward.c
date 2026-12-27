@@ -1,6 +1,9 @@
 /**
  * @file backward.c
  * @brief The backward pass: the gradients of a layer, for one row of inputs and for many.
+ *
+ * The gradients of the weights and of the input are sums of products. write_sums() chooses how
+ * they are calculated, and each way gives the same bits.
  */
 
 #include <stddef.h>
@@ -43,7 +46,7 @@ static int is_pass_complete(const struct dense_backward_pass *pass) {
 static int are_gradients_apart(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
   size_t input_size = (size_t)layer->in_features * sizeof(double);
   size_t output_size = (size_t)layer->out_features * sizeof(double);
-  size_t weight_size = dense_layer_weight_count(layer) * sizeof(double);
+  size_t weight_size = dense_internal_weight_count(layer) * sizeof(double);
   // A d_input that was left out is NULL, and shares nothing.
   const struct allocator_block blocks[] = {
     {.start = pass->input, .size = rows * input_size, .is_written = 0},
@@ -55,6 +58,24 @@ static int are_gradients_apart(const struct dense_layer *layer, const struct den
     {.start = pass->d_bias, .size = output_size, .is_written = 1},
   };
   return allocator_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
+}
+
+/**
+ * Write the products of a single row with its factor: the sums when there is nothing to add up.
+ *
+ * @param const struct dense_products *products
+ *   The row and its factor.
+ * @param double *sums
+ *   The place for the products.
+ * @param size_t width
+ *   The number of products.
+ */
+static inline void write_single_row(const struct dense_products *products, double *sums, size_t width) {
+  double factor = products->factors[0];
+  for (size_t i = 0; i < width; i++) {
+    // A sum starts at 0.0, so a product of -0.0 gives 0.0 here too.
+    sums[i] = 0.0 + (factor * products->rows[i]);
+  }
 }
 
 /**
@@ -90,6 +111,12 @@ static inline double sum_column(const struct dense_products *products, size_t co
  *   The number of sums.
  */
 static inline void write_sums(const struct dense_products *products, double *sums, size_t width) {
+  // The usual case of a program that trains with one row at a time. The way through the blocks
+  // would take about twice the time for it.
+  if (products->count == 1) {
+    write_single_row(products, sums, width);
+    return;
+  }
   if (width < DENSE_MIN_SUMS) {
     for (size_t i = 0; i < width; i++) {
       sums[i] = sum_column(products, i);
@@ -99,7 +126,7 @@ static inline void write_sums(const struct dense_products *products, double *sum
   for (size_t i = 0; i < width; i++) {
     sums[i] = 0.0;
   }
-  dense_add_products_unchecked(products, sums, width);
+  dense_internal_add_products(products, sums, width);
 }
 
 /**
@@ -182,7 +209,7 @@ int dense_layer_backward_rows(const struct dense_layer *layer, const struct dens
   if (layer == NULL || pass == NULL) {
     return 1;
   }
-  if (!is_pass_complete(pass) || !dense_layer_takes_rows(layer, rows)) {
+  if (!is_pass_complete(pass) || !dense_internal_can_take_rows(layer, rows)) {
     return 1;
   }
   if (!are_gradients_apart(layer, pass, (size_t)rows)) {

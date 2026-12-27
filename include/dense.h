@@ -3,6 +3,9 @@
  * @brief The fully connected layer of neural networks: its output, and the
  * gradients for training.
  *
+ * A program creates a layer, gives it its first weights, and lets rows of values go through it:
+ * forward for the output, and backward for the gradients. It changes the weights by them itself.
+ *
  * The range of the first weights is formula 1 of Glorot and Bengio. The output
  * and the gradients are formulas 1, 6 and 7 of Rumelhart, Hinton and Williams.
  * Each function names its own.
@@ -55,6 +58,17 @@
 struct dense_layer;
 
 /**
+ * A generator of random numbers, for dense_layer_init(): each call gives the next number, in [0, 1).
+ *
+ * @param void *state
+ *   The state of the generator, which the program owns.
+ *
+ * @return double
+ *   The number.
+ */
+typedef double (*dense_uniform_function)(void *state);
+
+/**
  * Create a new dense layer with the given shape.
  *
  * The weights and the bias are zero-filled; dense_layer_init() draws
@@ -95,8 +109,8 @@ void dense_layer_destroy(struct dense_layer *layer);
  * This is formula 1 of Glorot and Bengio, which they call a commonly used
  * heuristic. It is not the initialization that they propose, formula 16.
  *
- * The generator is the caller's: double (*uniform)(void *state) returns a
- * value in [0, 1), and state is passed back to it unchanged (NULL allowed).
+ * The generator is the caller's: uniform gives a value in [0, 1), and state is
+ * passed back to it unchanged (NULL allowed).
  * The library keeps no global state.
  *
  * Another number, such as 1 or NaN, would give weights outside of the range. The call is
@@ -104,7 +118,7 @@ void dense_layer_destroy(struct dense_layer *layer);
  *
  * @param struct dense_layer *layer
  *   The dense layer to initialize.
- * @param double (*uniform)(void *state)
+ * @param dense_uniform_function uniform
  *   The caller's generator: a value in [0, 1).
  * @param void *state
  *   The caller's generator state, passed back unchanged.
@@ -116,7 +130,7 @@ void dense_layer_destroy(struct dense_layer *layer);
  * @see https://proceedings.mlr.press/v9/glorot10a.html
  *   Glorot and Bengio, 2010, formula 1.
  */
-int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state);
+int dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *state);
 
 /**
  * Do the forward pass for one row: y = W * x + b.

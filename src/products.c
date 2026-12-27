@@ -1,6 +1,9 @@
 /**
  * @file products.c
  * @brief The sums of products that the forward and the backward pass need.
+ *
+ * The passes call dense_internal_add_products(), which asks nothing. dense_add_products() asks
+ * its questions first, for a program that has sums of its own.
  */
 
 #include <limits.h>
@@ -134,7 +137,7 @@ static inline void add_block(const struct dense_products *products, size_t first
 }
 
 /** {@inheritdoc} */
-void dense_add_products_unchecked(const struct dense_products *products, double *sums, size_t width) {
+void dense_internal_add_products(const struct dense_products *products, double *sums, size_t width) {
   // The whole blocks have a width that the compiler knows, which makes them faster.
   size_t done = 0;
   while ((width - done) >= SUMS_PER_BLOCK) {
@@ -219,6 +222,6 @@ int dense_add_products(const struct dense_products *products, double *sums, size
   if (!are_arrays_allowed(products, sums, width)) {
     return 1;
   }
-  dense_add_products_unchecked(products, sums, width);
+  dense_internal_add_products(products, sums, width);
   return 0;
 }

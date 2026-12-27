@@ -1,6 +1,8 @@
 /**
  * @file layer.h
- * @brief What a layer holds. Only the library itself sees it.
+ * @brief What a layer holds, and what the other files ask about its size.
+ *
+ * Only the library itself sees it.
  */
 #ifndef LAYER_H
 #define LAYER_H
@@ -67,7 +69,7 @@ struct dense_layer {
  * @return int
  *   1 when it is from 1 to the largest number of the layer; otherwise 0.
  */
-int dense_layer_takes_rows(const struct dense_layer *layer, int rows);
+int dense_internal_can_take_rows(const struct dense_layer *layer, int rows);
 
 /**
  * Count the weights of a layer.
@@ -78,6 +80,6 @@ int dense_layer_takes_rows(const struct dense_layer *layer, int rows);
  * @return size_t
  *   One weight for each pair of an input and an output.
  */
-size_t dense_layer_weight_count(const struct dense_layer *layer);
+size_t dense_internal_weight_count(const struct dense_layer *layer);
 
 #endif // LAYER_H
