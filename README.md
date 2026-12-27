@@ -300,11 +300,18 @@ rows to one call of `dense_layer_forward_rows()` or `dense_layer_backward_rows()
 
 Version 3 needs liballocator 2.3.0 or later.
 
+## Contributing
+
+Bug reports and pull requests are welcome.
+
+1. Fork the repository, and create a branch for your change.
+2. Make the change with a test for it, and run `.github/build.sh`, which builds the library and runs
+   the tests.
+3. Open a pull request that says what you changed and why.
+
 ## License
 
-All rights are reserved: nobody may use, copy, change, merge, publish or distribute this library, or
-a part of it, without a separate written agreement with the copyright holder. See
-[LICENSE](LICENSE).
+This library is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
 
 ## Contact
 
