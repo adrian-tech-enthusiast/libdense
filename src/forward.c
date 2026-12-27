@@ -57,6 +57,66 @@ struct forward_pass {
 };
 
 /**
+ * Tell whether the place for the output shares no memory with what the pass reads.
+ *
+ * @param const struct forward_pass *pass
+ *   The layer and the rows.
+ *
+ * @return int
+ *   1 when it shares none; otherwise 0.
+ */
+static int is_output_apart(const struct forward_pass *pass) {
+  const struct dense_layer *layer = pass->layer;
+  size_t input_size = (size_t)layer->in_features * sizeof(double);
+  size_t output_size = (size_t)layer->out_features * sizeof(double);
+  const struct allocator_block blocks[] = {
+    {.start = pass->input, .size = pass->rows * input_size, .is_written = 0},
+    {.start = layer->weights, .size = dense_internal_weight_count(layer) * sizeof(double), .is_written = 0},
+    {.start = layer->bias, .size = output_size, .is_written = 0},
+    {.start = pass->output, .size = pass->rows * output_size, .is_written = 1},
+  };
+  return allocator_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
+}
+
+/**
+ * Compute the output of one row: for each output its bias, plus its weights times the
+ * input. Rumelhart, Hinton and Williams, formula 1.
+ *
+ * @param const struct dense_layer *layer
+ *   The dense layer.
+ * @param const double *input
+ *   The row's input, one value per input feature.
+ * @param double *output
+ *   The row's output, one value per output feature.
+ */
+static void compute_row(const struct dense_layer *layer, const double *input, double *output) {
+  size_t in_features = (size_t)layer->in_features;
+  size_t out_features = (size_t)layer->out_features;
+  for (size_t j = 0; j < out_features; j++) {
+    const double *weights = &layer->weights[j * in_features];
+    double sum = layer->bias[j];
+    for (size_t i = 0; i < in_features; i++) {
+      sum = sum + (weights[i] * input[i]);
+    }
+    output[j] = sum;
+  }
+}
+
+/**
+ * Compute the output of one row after the other.
+ *
+ * @param const struct forward_pass *pass
+ *   The layer and the rows.
+ */
+static void compute_each_row(const struct forward_pass *pass) {
+  size_t in_features = (size_t)pass->layer->in_features;
+  size_t out_features = (size_t)pass->layer->out_features;
+  for (size_t t = 0; t < pass->rows; t++) {
+    compute_row(pass->layer, &pass->input[t * in_features], &pass->output[t * out_features]);
+  }
+}
+
+/**
  * A block of a layer's weights, turned: one row for each input.
  */
 struct turned_weights {
@@ -98,44 +158,6 @@ struct turned_weights {
 };
 
 /**
- * Compute the output of one row: for each output its bias, plus its weights times the
- * input. Rumelhart, Hinton and Williams, formula 1.
- *
- * @param const struct dense_layer *layer
- *   The dense layer.
- * @param const double *input
- *   The row's input, one value per input feature.
- * @param double *output
- *   The row's output, one value per output feature.
- */
-static void compute_row(const struct dense_layer *layer, const double *input, double *output) {
-  size_t in_features = (size_t)layer->in_features;
-  size_t out_features = (size_t)layer->out_features;
-  for (size_t j = 0; j < out_features; j++) {
-    const double *weights = &layer->weights[j * in_features];
-    double sum = layer->bias[j];
-    for (size_t i = 0; i < in_features; i++) {
-      sum = sum + (weights[i] * input[i]);
-    }
-    output[j] = sum;
-  }
-}
-
-/**
- * Compute the output of one row after the other.
- *
- * @param const struct forward_pass *pass
- *   The layer and the rows.
- */
-static void compute_each_row(const struct forward_pass *pass) {
-  size_t in_features = (size_t)pass->layer->in_features;
-  size_t out_features = (size_t)pass->layer->out_features;
-  for (size_t t = 0; t < pass->rows; t++) {
-    compute_row(pass->layer, &pass->input[t * in_features], &pass->output[t * out_features]);
-  }
-}
-
-/**
  * Write the bias to the output of every row: what each sum starts with.
  *
  * @param const struct forward_pass *pass
@@ -152,7 +174,7 @@ static void start_with_bias(const struct forward_pass *pass) {
 
 /**
  * Turn a block of the weights: the weights of one input to all outputs of the block then
- * stand side by side, as dense_add_products_unchecked() needs them.
+ * stand side by side, as dense_internal_add_products() needs them.
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
@@ -190,7 +212,7 @@ static void add_turned_weights(const struct forward_pass *pass, const struct tur
   for (size_t t = 0; t < pass->rows; t++) {
     products.factors = &pass->input[(t * in_features) + block->first_input];
     double *sums = &pass->output[(t * out_features) + block->first_output];
-    dense_add_products_unchecked(&products, sums, block->output_count);
+    dense_internal_add_products(&products, sums, block->output_count);
   }
 }
 
@@ -213,34 +235,12 @@ static void add_all_weights(const struct forward_pass *pass) {
   }
 }
 
-/**
- * Tell whether the place for the output shares no memory with what the pass reads.
- *
- * @param const struct forward_pass *pass
- *   The layer and the rows.
- *
- * @return int
- *   1 when it shares none; otherwise 0.
- */
-static int is_output_apart(const struct forward_pass *pass) {
-  const struct dense_layer *layer = pass->layer;
-  size_t input_size = (size_t)layer->in_features * sizeof(double);
-  size_t output_size = (size_t)layer->out_features * sizeof(double);
-  const struct allocator_block blocks[] = {
-    {.start = pass->input, .size = pass->rows * input_size, .is_written = 0},
-    {.start = layer->weights, .size = dense_layer_weight_count(layer) * sizeof(double), .is_written = 0},
-    {.start = layer->bias, .size = output_size, .is_written = 0},
-    {.start = pass->output, .size = pass->rows * output_size, .is_written = 1},
-  };
-  return allocator_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
-}
-
 /** {@inheritdoc} */
 int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows) {
   if (layer == NULL || input == NULL || output == NULL) {
     return 1;
   }
-  if (!dense_layer_takes_rows(layer, rows)) {
+  if (!dense_internal_can_take_rows(layer, rows)) {
     return 1;
   }
   const struct forward_pass pass = {.layer = layer, .input = input, .output = output, .rows = (size_t)rows};

@@ -224,7 +224,7 @@ Each function is described in [`include/dense.h`](include/dense.h).
 |---|---|
 | `struct dense_layer *dense_layer_create(int in_features, int out_features)` | Creates a layer with the given shape, weights and bias zero-filled; NULL when a dimension is below 1, when the weights are larger than a `size_t` can say, or when the memory is missing. |
 | `void dense_layer_destroy(struct dense_layer *layer)` | Frees a layer; NULL does nothing. |
-| `int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state)` | Draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features)]` from the caller's generator, and sets the bias to 0. It refuses a generator that gives a number outside of `[0, 1)`; all parameters are 0 then. |
+| `int dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *state)` | Draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features)]` from the caller's generator, and sets the bias to 0. It refuses a generator that gives a number outside of `[0, 1)`; all parameters are 0 then. |
 | `int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output)` | The forward pass `y = W x + b` for one row. |
 | `int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows)` | The same for each of the `rows` rows of a row-major block. |
 | `int dense_layer_backward(const struct dense_layer *layer, const struct dense_backward_pass *pass)` | The gradients of the input, the weights and the bias for one row. |

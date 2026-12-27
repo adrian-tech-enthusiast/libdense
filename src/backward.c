@@ -43,7 +43,7 @@ static int is_pass_complete(const struct dense_backward_pass *pass) {
 static int are_gradients_apart(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
   size_t input_size = (size_t)layer->in_features * sizeof(double);
   size_t output_size = (size_t)layer->out_features * sizeof(double);
-  size_t weight_size = dense_layer_weight_count(layer) * sizeof(double);
+  size_t weight_size = dense_internal_weight_count(layer) * sizeof(double);
   // A d_input that was left out is NULL, and shares nothing.
   const struct allocator_block blocks[] = {
     {.start = pass->input, .size = rows * input_size, .is_written = 0},
@@ -99,7 +99,7 @@ static inline void write_sums(const struct dense_products *products, double *sum
   for (size_t i = 0; i < width; i++) {
     sums[i] = 0.0;
   }
-  dense_add_products_unchecked(products, sums, width);
+  dense_internal_add_products(products, sums, width);
 }
 
 /**
@@ -182,7 +182,7 @@ int dense_layer_backward_rows(const struct dense_layer *layer, const struct dens
   if (layer == NULL || pass == NULL) {
     return 1;
   }
-  if (!is_pass_complete(pass) || !dense_layer_takes_rows(layer, rows)) {
+  if (!is_pass_complete(pass) || !dense_internal_can_take_rows(layer, rows)) {
     return 1;
   }
   if (!are_gradients_apart(layer, pass, (size_t)rows)) {
