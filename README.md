@@ -80,7 +80,8 @@ gcc -o my_program my_program.c libdense.a liballocator.a -lm
 
 To build both yourself, clone the repository and run `.github/build.sh install`, which writes to
 `/usr/local`, or to the folder in `PREFIX`. It compiles with `-ffp-contract=off`, so one row and
-many rows give the same bits on every machine. Without this option, the last digits can differ.
+many rows give the same bits with every instruction set of a 64-bit x86 machine. Without this
+option, the last digits can differ.
 
 ## Usage
 
