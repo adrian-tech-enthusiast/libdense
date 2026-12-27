@@ -48,18 +48,18 @@ You need a C compiler, such as `gcc` or `clang`. This library comes first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [2.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v2.3.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.0.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
 
 ## Installation
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdense/releases). These commands
-install version 3.0.0:
+install version 3.1.0:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v3.0.0
+   VERSION=v3.1.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libdense/releases/download/$VERSION/libdense.so -o /usr/local/lib/libdense.so
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libdense/$VERSION/include/dense.h -o /usr/local/include/dense.h
    ```
@@ -299,7 +299,7 @@ For 8 inputs and 8 outputs, the forward pass takes 39 ns in place of 27, and the
 in place of 51. From 16 inputs and outputs on, the backward pass is faster than before. Give many
 rows to one call of `dense_layer_forward_rows()` or `dense_layer_backward_rows()`.
 
-Version 3 needs liballocator 2.3.0 or later.
+Version 3 needs liballocator 3.0.0 or later.
 
 ## Contributing
 
