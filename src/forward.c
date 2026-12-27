@@ -152,7 +152,7 @@ static void start_with_bias(const struct forward_pass *pass) {
 
 /**
  * Turn a block of the weights: the weights of one input to all outputs of the block then
- * stand side by side, as dense_products_add_unchecked() needs them.
+ * stand side by side, as dense_add_products_unchecked() needs them.
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
@@ -190,7 +190,7 @@ static void add_turned_weights(const struct forward_pass *pass, const struct tur
   for (size_t t = 0; t < pass->rows; t++) {
     products.factors = &pass->input[(t * in_features) + block->first_input];
     double *sums = &pass->output[(t * out_features) + block->first_output];
-    dense_products_add_unchecked(&products, sums, block->output_count);
+    dense_add_products_unchecked(&products, sums, block->output_count);
   }
 }
 

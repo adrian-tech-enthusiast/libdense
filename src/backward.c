@@ -97,7 +97,7 @@ static inline void write_sums(const struct dense_products *products, double *sum
   for (size_t i = 0; i < width; i++) {
     sums[i] = 0.0;
   }
-  dense_products_add_unchecked(products, sums, width);
+  dense_add_products_unchecked(products, sums, width);
 }
 
 /**

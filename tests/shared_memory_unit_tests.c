@@ -338,9 +338,32 @@ static int check_shared_reading(const struct array_call *call) {
   return unit_test_report(call->name, status == 0, "takes one place for two arrays that it only reads");
 }
 
+/**
+ * Check that dense_add_products() refuses sums between two rows or between two factors: it asks
+ * for all the memory from the first value to the last one.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_gaps(void) {
+  double factors[11];
+  double rows[14];
+  for (int i = 0; i < 11; i++) {
+    factors[i] = 2.0;
+  }
+  for (int i = 0; i < 14; i++) {
+    rows[i] = 3.0;
+  }
+  const struct dense_products products = {.factors = factors, .factor_step = 10, .rows = rows, .row_step = 10, .count = 2};
+  int status = dense_add_products(&products, &rows[4], 4);
+  int failure_count = unit_test_report("dense_add_products()", status == 1 && rows[4] == 3.0, "refuses sums that stand between two rows");
+  status = dense_add_products(&products, &factors[1], 4);
+  return failure_count + unit_test_report("dense_add_products()", status == 1 && factors[1] == 2.0, "refuses sums that stand between two factors");
+}
+
 /** {@inheritdoc} */
 int run_shared_memory_unit_tests(void) {
-  int failure_count = 0;
+  int failure_count = check_gaps();
   for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
     const struct array_call *call = &calls[i];
     for (size_t written = call->first_written; written < call->array_count; written++) {

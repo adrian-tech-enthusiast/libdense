@@ -134,7 +134,7 @@ static inline void add_block(const struct dense_products *products, size_t first
 }
 
 /** {@inheritdoc} */
-void dense_products_add_unchecked(const struct dense_products *products, double *sums, size_t width) {
+void dense_add_products_unchecked(const struct dense_products *products, double *sums, size_t width) {
   // The whole blocks have a width that the compiler knows, which makes them faster.
   size_t done = 0;
   while ((width - done) >= SUMS_PER_BLOCK) {
@@ -219,6 +219,6 @@ int dense_add_products(const struct dense_products *products, double *sums, size
   if (!are_arrays_allowed(products, sums, width)) {
     return 1;
   }
-  dense_products_add_unchecked(products, sums, width);
+  dense_add_products_unchecked(products, sums, width);
   return 0;
 }

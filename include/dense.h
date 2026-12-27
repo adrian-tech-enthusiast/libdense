@@ -122,6 +122,8 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
  * weight of an extra input that is always 1. Their formula 2, which each output
  * then goes through, is not part of this layer.
  *
+ * For several rows, one call of dense_layer_forward_rows() is faster than a call for each.
+ *
  * @param const struct dense_layer *layer
  *   The dense layer.
  * @param const double *input
@@ -198,7 +200,8 @@ struct dense_backward_pass {
  * input's is formula 7. The bias has formula 6 with an input of 1.
  *
  * It is dense_layer_backward_rows() for one row, with the same results: each gradient is a
- * sum that starts at 0.0, so none is -0.0.
+ * sum that starts at 0.0, so none is -0.0. For several rows, one call of
+ * dense_layer_backward_rows() is faster than a call for each, and it adds the gradients up.
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
@@ -270,7 +273,9 @@ struct dense_products {
  * @param const struct dense_products *products
  *   The rows and their factors.
  * @param double *sums
- *   The sums, width values. They share no memory with the rows or the factors.
+ *   The sums, width values. They share no memory with the rows or the factors. All the memory
+ *   from the first value of the first row to the last value of the last row counts, also what
+ *   stands between two rows. The same is true for the factors.
  * @param size_t width
  *   The number of sums.
  *
