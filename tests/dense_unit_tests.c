@@ -51,7 +51,7 @@ static double dense_sum_objective(struct dense_layer *layer, const double *input
 
   // Sum the outputs.
   double sum = 0.0;
-  for (int j = 0; j < layer->out_features; j++) {
+  for (int j = 0; j < dense_layer_out_features(layer); j++) {
     sum = sum + output[j];
   }
   return sum;
@@ -82,26 +82,11 @@ static double dense_rows_sum_objective(struct dense_layer *layer, const double *
 
   // Sum the outputs.
   double sum = 0.0;
-  size_t output_count = (size_t)rows * (size_t)layer->out_features;
+  size_t output_count = (size_t)rows * (size_t)dense_layer_out_features(layer);
   for (size_t i = 0; i < output_count; i++) {
     sum = sum + output[i];
   }
   return sum;
-}
-
-/**
- * Checks that one rows call failed as it should: the call must return 1.
- *
- * @param int result
- *   The value the call returned.
- * @param const char *what
- *   The refused call, said in plain words.
- *
- * @return int
- *   The number of failed checks.
- */
-static int check_dense_rows_call_refused(int result, const char *what) {
-  return unit_test_report("the refused call", result == 1, what);
 }
 
 /**
@@ -355,7 +340,8 @@ static int check_dense_backward_known_answer(void) {
   for (int i = 0; i < 2; i++) {
     d_bias[i] = 99.0;
   }
-  if (dense_layer_backward(layer, input, d_output, d_input, d_weight, d_bias) != 0) {
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  if (dense_layer_backward(layer, &pass) != 0) {
     fprintf(stderr, "Error: the backward pass failed in the test.\n");
     dense_layer_destroy(layer);
     return EXIT_FAILURE;
@@ -489,7 +475,8 @@ static int check_dense_backward_finite_difference(void) {
   double d_input[4];
   double d_weight[12];
   double d_bias[3];
-  if (dense_layer_backward(layer, input, d_output, d_input, d_weight, d_bias) != 0) {
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  if (dense_layer_backward(layer, &pass) != 0) {
     fprintf(stderr, "Error: the backward pass failed in the test.\n");
     dense_layer_destroy(layer);
     return EXIT_FAILURE;
@@ -600,7 +587,8 @@ static int check_dense_backward_rows_known_answer(void) {
   for (int i = 0; i < 2; i++) {
     d_bias[i] = 99.0;
   }
-  if (dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, d_bias, 2) != 0) {
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  if (dense_layer_backward_rows(layer, &pass, 2) != 0) {
     fprintf(stderr, "Error: the rows backward pass failed in the test.\n");
     dense_layer_destroy(layer);
     return EXIT_FAILURE;
@@ -736,7 +724,8 @@ static int check_dense_backward_rows_finite_difference(void) {
   double d_input[12];
   double d_weight[12];
   double d_bias[3];
-  if (dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, d_bias, 3) != 0) {
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  if (dense_layer_backward_rows(layer, &pass, 3) != 0) {
     fprintf(stderr, "Error: the rows backward pass failed in the test.\n");
     dense_layer_destroy(layer);
     return EXIT_FAILURE;
@@ -794,7 +783,8 @@ static int check_dense_backward_rows_without_d_input(void) {
   double d_input[6];
   double d_weight[6];
   double d_bias[2];
-  if (dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, d_bias, 2) != 0) {
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  if (dense_layer_backward_rows(layer, &pass, 2) != 0) {
     fprintf(stderr, "Error: the rows backward pass failed in the test.\n");
     dense_layer_destroy(layer);
     return EXIT_FAILURE;
@@ -803,7 +793,8 @@ static int check_dense_backward_rows_without_d_input(void) {
   // The same pass with a NULL d_input: the input gradient is skipped.
   double d_weight_without[6];
   double d_bias_without[2];
-  if (dense_layer_backward_rows(layer, input, d_output, NULL, d_weight_without, d_bias_without, 2) != 0) {
+  const struct dense_backward_pass pass_without = {.input = input, .d_output = d_output, .d_weight = d_weight_without, .d_bias = d_bias_without};
+  if (dense_layer_backward_rows(layer, &pass_without, 2) != 0) {
     fprintf(stderr, "Error: the rows backward pass with a NULL d_input failed in the test.\n");
     dense_layer_destroy(layer);
     return EXIT_FAILURE;
@@ -820,128 +811,6 @@ static int check_dense_backward_rows_without_d_input(void) {
     return EXIT_FAILURE;
   }
   return EXIT_SUCCESS;
-}
-
-/**
- * Checks the rows functions' argument validation: a NULL argument or a
- * row count below 1 anywhere in the arguments. A NULL d_input is not a
- * refusal: it skips the input gradient, which the test above checks.
- *
- * @return int
- *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
- */
-static int check_dense_rows_argument_validation(void) {
-  // A real layer refuses a NULL argument or a row count below 1 in either
-  // rows function.
-  struct dense_layer *layer = dense_layer_create(2, 2);
-  if (layer == NULL) {
-    fprintf(stderr, "Error: the test could not create the dense layer.\n");
-    return EXIT_FAILURE;
-  }
-  const double input[] = {1.0, 1.0};
-  const double d_output[] = {1.0, 1.0};
-  double output[2];
-  double d_input[2];
-  double d_weight[4];
-  double d_bias[2];
-
-  int failures = 0;
-  int result = dense_layer_forward_rows(NULL, input, output, 2);
-  failures += check_dense_rows_call_refused(result, "forward_rows with a NULL layer");
-  result = dense_layer_forward_rows(layer, NULL, output, 2);
-  failures += check_dense_rows_call_refused(result, "forward_rows with a NULL input");
-  result = dense_layer_forward_rows(layer, input, NULL, 2);
-  failures += check_dense_rows_call_refused(result, "forward_rows with a NULL output");
-  result = dense_layer_forward_rows(layer, input, output, 0);
-  failures += check_dense_rows_call_refused(result, "forward_rows with zero rows");
-  result = dense_layer_forward_rows(layer, input, output, -1);
-  failures += check_dense_rows_call_refused(result, "forward_rows with a negative row count");
-  result = dense_layer_backward_rows(NULL, input, d_output, d_input, d_weight, d_bias, 2);
-  failures += check_dense_rows_call_refused(result, "backward_rows with a NULL layer");
-  result = dense_layer_backward_rows(layer, NULL, d_output, d_input, d_weight, d_bias, 2);
-  failures += check_dense_rows_call_refused(result, "backward_rows with a NULL input");
-  result = dense_layer_backward_rows(layer, input, NULL, d_input, d_weight, d_bias, 2);
-  failures += check_dense_rows_call_refused(result, "backward_rows with a NULL output gradient");
-  result = dense_layer_backward_rows(layer, input, d_output, d_input, NULL, d_bias, 2);
-  failures += check_dense_rows_call_refused(result, "backward_rows with a NULL weight gradient");
-  result = dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, NULL, 2);
-  failures += check_dense_rows_call_refused(result, "backward_rows with a NULL bias gradient");
-  result = dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, d_bias, 0);
-  failures += check_dense_rows_call_refused(result, "backward_rows with zero rows");
-  result = dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, d_bias, -1);
-  failures += check_dense_rows_call_refused(result, "backward_rows with a negative row count");
-
-  dense_layer_destroy(layer);
-  if (failures > 0) {
-    return EXIT_FAILURE;
-  }
-  return EXIT_SUCCESS;
-}
-
-/**
- * Checks that every function that takes pointers refuses each NULL argument
- * in turn: the three forward calls, the init call and the six backward calls.
- * It stops at the first call that does not refuse, as the joined condition
- * it replaces did.
- *
- * @param struct dense_layer *layer
- *   The real layer the calls run on.
- * @param const double *input
- *   The input vector.
- * @param const double *d_output
- *   The output gradient.
- * @param double *d_input
- *   The input gradient buffer.
- * @param double *d_weight
- *   The weight gradient buffer.
- * @param double *d_bias
- *   The bias gradient buffer.
- * @param double *output
- *   The output buffer.
- *
- * @return int
- *   Returns 1 when every call refused its NULL argument, otherwise 0.
- */
-static int dense_functions_refuse_every_null_argument(struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, double *output) {
-  // The forward pass refuses a NULL layer, a NULL input or a NULL output.
-  if (dense_layer_forward(NULL, input, output) != 1) {
-    return 0;
-  }
-  if (dense_layer_forward(layer, NULL, output) != 1) {
-    return 0;
-  }
-  if (dense_layer_forward(layer, input, NULL) != 1) {
-    return 0;
-  }
-
-  // The init refuses a NULL generator.
-  if (dense_layer_init(layer, NULL, NULL) != 1) {
-    return 0;
-  }
-
-  // The backward pass refuses a NULL layer, input, output gradient, input
-  // gradient, weight gradient or bias gradient.
-  if (dense_layer_backward(NULL, input, d_output, d_input, d_weight, d_bias) != 1) {
-    return 0;
-  }
-  if (dense_layer_backward(layer, NULL, d_output, d_input, d_weight, d_bias) != 1) {
-    return 0;
-  }
-  if (dense_layer_backward(layer, input, NULL, d_input, d_weight, d_bias) != 1) {
-    return 0;
-  }
-  if (dense_layer_backward(layer, input, d_output, NULL, d_weight, d_bias) != 1) {
-    return 0;
-  }
-  if (dense_layer_backward(layer, input, d_output, d_input, NULL, d_bias) != 1) {
-    return 0;
-  }
-  if (dense_layer_backward(layer, input, d_output, d_input, d_weight, NULL) != 1) {
-    return 0;
-  }
-
-  // Every call refused its NULL argument.
-  return 1;
 }
 
 /**
@@ -1003,35 +872,6 @@ static int check_dense_determinism(void) {
 }
 
 /**
- * Checks that a NULL layer has no storage, and that the functions that take
- * a layer refuse it: the weights and bias accessors give no storage, and
- * the init fails.
- *
- * @return int
- *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
- */
-static int check_dense_null_layer(void) {
-  int failures = 0;
-
-  // The weights accessor gives no storage for a NULL layer.
-  const double *storage = dense_layer_weights(NULL);
-  failures += unit_test_report("dense_layer_weights()", storage == NULL, "no layer has no weights");
-
-  // The bias accessor gives no storage for a NULL layer.
-  storage = dense_layer_bias(NULL);
-  failures += unit_test_report("dense_layer_bias()", storage == NULL, "no layer has no bias");
-
-  // The init refuses a NULL layer.
-  const int status = dense_layer_init(NULL, unit_test_stub_uniform, NULL);
-  failures += unit_test_report("dense_layer_init()", status == 1, "it refuses no layer");
-
-  if (failures > 0) {
-    return EXIT_FAILURE;
-  }
-  return EXIT_SUCCESS;
-}
-
-/**
  * Checks that the 1x1 layer, the smallest shape, computes its one value.
  *
  * @return int
@@ -1058,44 +898,6 @@ static int check_dense_smallest_layer(void) {
   int failures = unit_test_array("dense: the 1x1 layer computes its one value", smallest_output, expected_smallest, 1, DENSE_TEST_TOLERANCE_KNOWN);
 
   dense_layer_destroy(smallest);
-  if (failures > 0) {
-    return EXIT_FAILURE;
-  }
-  return EXIT_SUCCESS;
-}
-
-/**
- * Checks the argument validation of the functions that take pointers.
- *
- * @return int
- *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
- */
-static int check_dense_argument_validation(void) {
-  int failures = 0;
-
-  // A NULL layer has no storage, and no function works on it.
-  failures += check_dense_null_layer();
-
-  // A real layer refuses a NULL argument anywhere.
-  struct dense_layer *layer = dense_layer_create(2, 2);
-  if (layer == NULL) {
-    fprintf(stderr, "Error: the test could not create the dense layer.\n");
-    return EXIT_FAILURE;
-  }
-  const double input[] = {1.0, 1.0};
-  double output[2];
-  double d_output[2] = {1.0, 1.0};
-  double d_input[2];
-  double d_weight[4];
-  double d_bias[2];
-  const int refuses_all = dense_functions_refuse_every_null_argument(layer, input, d_output, d_input, d_weight, d_bias, output);
-  failures += unit_test_report("dense", refuses_all, "the functions refuse each NULL argument");
-
-  dense_layer_destroy(layer);
-
-  // A 1x1 layer, the smallest shape, computes one value.
-  failures += check_dense_smallest_layer();
-
   if (failures > 0) {
     return EXIT_FAILURE;
   }
@@ -1139,13 +941,10 @@ int run_dense_unit_tests(void) {
   if (check_dense_backward_rows_without_d_input() == EXIT_FAILURE) {
     failures = failures + 1;
   }
-  if (check_dense_rows_argument_validation() == EXIT_FAILURE) {
-    failures = failures + 1;
-  }
   if (check_dense_determinism() == EXIT_FAILURE) {
     failures = failures + 1;
   }
-  if (check_dense_argument_validation() == EXIT_FAILURE) {
+  if (check_dense_smallest_layer() == EXIT_FAILURE) {
     failures = failures + 1;
   }
 

@@ -112,18 +112,27 @@ static void refuse_backward(const struct dense_layer *layer) {
   double d_input[] = {0.0, 0.0};
   double d_weight[] = {0.0, 0.0};
   double d_bias[] = {0.0};
-  int status = dense_layer_backward(NULL, input, d_output, d_input, d_weight, d_bias);
+  const struct dense_backward_pass complete = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  int status = dense_layer_backward(NULL, &complete);
   print_refusal("dense_layer_backward() without a layer", status);
-  status = dense_layer_backward(layer, NULL, d_output, d_input, d_weight, d_bias);
+  struct dense_backward_pass without_input = complete;
+  without_input.input = NULL;
+  status = dense_layer_backward(layer, &without_input);
   print_refusal("dense_layer_backward() without an input", status);
-  status = dense_layer_backward(layer, input, NULL, d_input, d_weight, d_bias);
+  struct dense_backward_pass without_d_output = complete;
+  without_d_output.d_output = NULL;
+  status = dense_layer_backward(layer, &without_d_output);
   print_refusal("dense_layer_backward() without the output's gradient", status);
-  status = dense_layer_backward(layer, input, d_output, NULL, d_weight, d_bias);
-  print_refusal("dense_layer_backward() without a place for the input's gradient", status);
-  status = dense_layer_backward(layer, input, d_output, d_input, NULL, d_bias);
+  struct dense_backward_pass without_d_weight = complete;
+  without_d_weight.d_weight = NULL;
+  status = dense_layer_backward(layer, &without_d_weight);
   print_refusal("dense_layer_backward() without a place for the weights' gradient", status);
-  status = dense_layer_backward(layer, input, d_output, d_input, d_weight, NULL);
+  struct dense_backward_pass without_d_bias = complete;
+  without_d_bias.d_bias = NULL;
+  status = dense_layer_backward(layer, &without_d_bias);
   print_refusal("dense_layer_backward() without a place for the bias' gradient", status);
+  status = dense_layer_backward(layer, NULL);
+  print_refusal("dense_layer_backward() without the arrays", status);
 }
 
 /**
@@ -138,17 +147,28 @@ static void refuse_backward_rows(const struct dense_layer *layer) {
   double d_input[] = {0.0, 0.0};
   double d_weight[] = {0.0, 0.0};
   double d_bias[] = {0.0};
-  int status = dense_layer_backward_rows(NULL, input, d_output, d_input, d_weight, d_bias, 1);
+  const struct dense_backward_pass complete = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  int status = dense_layer_backward_rows(NULL, &complete, 1);
   print_refusal("dense_layer_backward_rows() without a layer", status);
-  status = dense_layer_backward_rows(layer, NULL, d_output, d_input, d_weight, d_bias, 1);
+  struct dense_backward_pass without_input = complete;
+  without_input.input = NULL;
+  status = dense_layer_backward_rows(layer, &without_input, 1);
   print_refusal("dense_layer_backward_rows() without an input", status);
-  status = dense_layer_backward_rows(layer, input, NULL, d_input, d_weight, d_bias, 1);
+  struct dense_backward_pass without_d_output = complete;
+  without_d_output.d_output = NULL;
+  status = dense_layer_backward_rows(layer, &without_d_output, 1);
   print_refusal("dense_layer_backward_rows() without the output's gradient", status);
-  status = dense_layer_backward_rows(layer, input, d_output, d_input, NULL, d_bias, 1);
+  struct dense_backward_pass without_d_weight = complete;
+  without_d_weight.d_weight = NULL;
+  status = dense_layer_backward_rows(layer, &without_d_weight, 1);
   print_refusal("dense_layer_backward_rows() without a place for the weights' gradient", status);
-  status = dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, NULL, 1);
+  struct dense_backward_pass without_d_bias = complete;
+  without_d_bias.d_bias = NULL;
+  status = dense_layer_backward_rows(layer, &without_d_bias, 1);
   print_refusal("dense_layer_backward_rows() without a place for the bias' gradient", status);
-  status = dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, d_bias, 0);
+  status = dense_layer_backward_rows(layer, NULL, 1);
+  print_refusal("dense_layer_backward_rows() without the arrays", status);
+  status = dense_layer_backward_rows(layer, &complete, 0);
   print_refusal("dense_layer_backward_rows() for no rows", status);
 }
 

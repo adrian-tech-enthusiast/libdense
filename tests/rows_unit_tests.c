@@ -5,6 +5,7 @@
 #include <string.h>
 #include <test.h>
 #include "../include/dense.h"
+#include "../src/layer.h"
 #include "rows_unit_tests.h"
 
 /**
@@ -232,7 +233,8 @@ static int check_shape(int inputs, int outputs, int rows) {
   fill_values(rows_case.d_output, output_count, &state);
 
   int status = dense_layer_forward_rows(layer, rows_case.input, rows_case.output[0], rows);
-  status += dense_layer_backward_rows(layer, rows_case.input, rows_case.d_output, rows_case.d_input[0], rows_case.d_weight[0], rows_case.d_bias[0], rows);
+  const struct dense_backward_pass pass = {.input = rows_case.input, .d_output = rows_case.d_output, .d_input = rows_case.d_input[0], .d_weight = rows_case.d_weight[0], .d_bias = rows_case.d_bias[0]};
+  status += dense_layer_backward_rows(layer, &pass, rows);
   expect_forward(layer, &rows_case, row_count);
   expect_backward(layer, &rows_case, row_count);
   dense_layer_destroy(layer);
@@ -314,8 +316,7 @@ static int check_sums(size_t count, size_t width) {
 }
 
 /**
- * Checks dense_add_products() for each number of rows and sums, also none, and what it
- * refuses.
+ * Checks dense_add_products() for each number of rows and sums, also none.
  *
  * @return int
  *   The number of failed checks.
@@ -327,22 +328,7 @@ static int check_add_products(void) {
       failed_sizes += check_sums(count, width);
     }
   }
-  int failures = unit_test_report("dense_add_products()", failed_sizes == 0, "every number of rows and sums gives the same bits as plain loops");
-
-  // A refused call leaves the sums as they are.
-  const double factor = 2.0;
-  const double row = 3.0;
-  double sum = UNTOUCHED;
-  const struct dense_products complete = {.factors = &factor, .factor_step = 1, .rows = &row, .row_step = 1, .count = 1};
-  struct dense_products without_factors = complete;
-  without_factors.factors = NULL;
-  struct dense_products without_rows = complete;
-  without_rows.rows = NULL;
-  int refused_count = dense_add_products(NULL, &sum, 1);
-  refused_count += dense_add_products(&complete, NULL, 1);
-  refused_count += dense_add_products(&without_factors, &sum, 1);
-  refused_count += dense_add_products(&without_rows, &sum, 1);
-  return failures + unit_test_report("dense_add_products()", (refused_count == 4) && (sum == UNTOUCHED), "it refuses each NULL pointer");
+  return unit_test_report("dense_add_products()", failed_sizes == 0, "every number of rows and sums gives the same bits as plain loops");
 }
 
 /** {@inheritdoc} */

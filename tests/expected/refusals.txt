@@ -15,14 +15,15 @@ dense_layer_forward_rows() for no rows: refused
 dense_layer_backward() without a layer: refused
 dense_layer_backward() without an input: refused
 dense_layer_backward() without the output's gradient: refused
-dense_layer_backward() without a place for the input's gradient: refused
 dense_layer_backward() without a place for the weights' gradient: refused
 dense_layer_backward() without a place for the bias' gradient: refused
+dense_layer_backward() without the arrays: refused
 dense_layer_backward_rows() without a layer: refused
 dense_layer_backward_rows() without an input: refused
 dense_layer_backward_rows() without the output's gradient: refused
 dense_layer_backward_rows() without a place for the weights' gradient: refused
 dense_layer_backward_rows() without a place for the bias' gradient: refused
+dense_layer_backward_rows() without the arrays: refused
 dense_layer_backward_rows() for no rows: refused
 dense_add_products() without the products: refused
 dense_add_products() without the sums: refused

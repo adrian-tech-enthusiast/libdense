@@ -3,8 +3,11 @@
  * @brief The sums of products that the forward and the backward pass need.
  */
 
+#include <limits.h>
 #include <stddef.h>
+#include <allocator.h>
 #include "../include/dense.h"
+#include "blocks.h"
 #include "products.h"
 
 /**
@@ -19,6 +22,12 @@
  */
 #define SUMS_PER_BLOCK 16
 #define SUMS_PER_HALF_BLOCK 8
+
+/**
+ * A number of values so small that the product of two of them, and one more, are below
+ * DENSE_MOST_VALUES: 2^30 for a size_t of 64 bits.
+ */
+#define SMALL_COUNT ((size_t)1 << ((sizeof(size_t) * CHAR_BIT / 2) - 2))
 
 /**
  * Give the part of some rows that begins at one row and at one column.
@@ -125,7 +134,7 @@ static inline void add_block(const struct dense_products *products, size_t first
 }
 
 /** {@inheritdoc} */
-void dense_products_add(const struct dense_products *products, double *sums, size_t width) {
+void dense_products_add_unchecked(const struct dense_products *products, double *sums, size_t width) {
   // The whole blocks have a width that the compiler knows, which makes them faster.
   size_t done = 0;
   while ((width - done) >= SUMS_PER_BLOCK) {
@@ -141,6 +150,58 @@ void dense_products_add(const struct dense_products *products, double *sums, siz
   }
 }
 
+/**
+ * Tell whether a size_t can hold the size of some rows.
+ *
+ * @param size_t count
+ *   The number of rows, at least 1.
+ * @param size_t step
+ *   The number of values from one row to the next, at least 1.
+ * @param size_t width
+ *   The number of values in a row.
+ *
+ * @return int
+ *   1 when it can; otherwise 0.
+ */
+static int is_size_allowed(size_t count, size_t step, size_t width) {
+  // For a few small rows, the division below takes longer than the sums.
+  if (count < SMALL_COUNT && step < SMALL_COUNT && width < SMALL_COUNT) {
+    return 1;
+  }
+  return width <= DENSE_MOST_VALUES && count - 1 <= (DENSE_MOST_VALUES - width) / step;
+}
+
+/**
+ * Tell whether the rows and the factors can be read, and the sums written.
+ *
+ * @param const struct dense_products *products
+ *   The rows and their factors. There is at least one row.
+ * @param const double *sums
+ *   The sums.
+ * @param size_t width
+ *   The number of sums.
+ *
+ * @return int
+ *   1 when a size_t can hold each size, and the sums share no memory with the others;
+ *   otherwise 0.
+ */
+static int are_arrays_allowed(const struct dense_products *products, const double *sums, size_t width) {
+  if (!is_size_allowed(products->count, products->factor_step, 1)) {
+    return 0;
+  }
+  if (!is_size_allowed(products->count, products->row_step, width)) {
+    return 0;
+  }
+  size_t last_row = products->count - 1;
+  size_t sums_size = width * sizeof(double);
+  size_t factors_size = ((last_row * products->factor_step) + 1) * sizeof(double);
+  if (allocator_blocks_overlap(sums, sums_size, products->factors, factors_size)) {
+    return 0;
+  }
+  size_t rows_size = ((last_row * products->row_step) + width) * sizeof(double);
+  return !allocator_blocks_overlap(sums, sums_size, products->rows, rows_size);
+}
+
 /** {@inheritdoc} */
 int dense_add_products(const struct dense_products *products, double *sums, size_t width) {
   if (products == NULL || sums == NULL) {
@@ -149,6 +210,15 @@ int dense_add_products(const struct dense_products *products, double *sums, size
   if (products->factors == NULL || products->rows == NULL) {
     return 1;
   }
-  dense_products_add(products, sums, width);
+  if (products->factor_step == 0 || products->row_step == 0) {
+    return 1;
+  }
+  if (products->count == 0) {
+    return 0;
+  }
+  if (!are_arrays_allowed(products, sums, width)) {
+    return 1;
+  }
+  dense_products_add_unchecked(products, sums, width);
   return 0;
 }

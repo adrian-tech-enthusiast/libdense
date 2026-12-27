@@ -12,7 +12,7 @@
 #include "../include/dense.h"
 
 /**
- * The fewest sums side by side for which dense_products_add() is faster than plain loops.
+ * The fewest sums side by side for which dense_products_add_unchecked() is faster than plain loops.
  * Narrower layers use the plain loops, with the same results.
  */
 #define DENSE_MIN_SUMS 8
@@ -28,6 +28,6 @@
  * @param size_t width
  *   The number of sums.
  */
-void dense_products_add(const struct dense_products *products, double *sums, size_t width);
+void dense_products_add_unchecked(const struct dense_products *products, double *sums, size_t width);
 
 #endif // PRODUCTS_H

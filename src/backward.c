@@ -5,103 +5,54 @@
 
 #include <stddef.h>
 #include "../include/dense.h"
+#include "blocks.h"
+#include "layer.h"
 #include "products.h"
 
 /**
- * Check whether the backward has a NULL pointer argument: the dense layer,
- * the input, the output gradient, the input gradient, the weight gradient or
- * the bias gradient.
+ * Tell whether a pass has all arrays that it needs. The gradient of the input may be left
+ * out, and the one of a parameter not: a field that somebody forgot would be a layer that
+ * never learns.
  *
- * @param const struct dense_layer *layer
- *   The dense layer, or NULL.
- * @param const double *input
- *   The input, or NULL.
- * @param const double *d_output
- *   The output gradient, or NULL.
- * @param const double *d_input
- *   The input gradient out-parameter, or NULL.
- * @param const double *d_weight
- *   The weight gradient out-parameter, or NULL.
- * @param const double *d_bias
- *   The bias gradient out-parameter, or NULL.
+ * @param const struct dense_backward_pass *pass
+ *   The arrays of the pass.
  *
  * @return int
- *   Returns 0 when every pointer is non-NULL, 1 when any is NULL.
+ *   1 when it has; otherwise 0.
  */
-static int dense_backward_has_null_pointer(const struct dense_layer *layer, const double *input, const double *d_output, const double *d_input, const double *d_weight, const double *d_bias) {
-  if (layer == NULL || input == NULL || d_output == NULL || d_input == NULL || d_weight == NULL || d_bias == NULL) {
-    return 1;
+static int is_pass_complete(const struct dense_backward_pass *pass) {
+  if (pass->input == NULL || pass->d_output == NULL) {
+    return 0;
   }
-  return 0;
-}
-
-/** {@inheritdoc} */
-int dense_layer_backward(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias) {
-  // Validate the pointers.
-  if (dense_backward_has_null_pointer(layer, input, d_output, d_input, d_weight, d_bias)) {
-    return 1;
-  }
-
-  // The bias gradient is the output gradient: the output depends on the bias
-  // directly, one value per output feature.
-  for (int j = 0; j < layer->out_features; j++) {
-    d_bias[j] = d_output[j];
-  }
-
-  // The weight gradient is the outer product of the output gradient with the
-  // input: d_weight[j][i] = d_output[j] * input[i]. Rumelhart, Hinton and
-  // Williams, formula 6.
-  for (int j = 0; j < layer->out_features; j++) {
-    for (int i = 0; i < layer->in_features; i++) {
-      size_t weight_index = (size_t)j * (size_t)layer->in_features + (size_t)i;
-      double contribution = d_output[j] * input[i];
-      d_weight[weight_index] = contribution;
-    }
-  }
-
-  // The input gradient gathers the weight columns: d_input[i] is the sum
-  // over the outputs of the weight from input i to that output, times the
-  // output's gradient. Rumelhart, Hinton and Williams, formula 7.
-  for (int i = 0; i < layer->in_features; i++) {
-    double sum = 0.0;
-    for (int j = 0; j < layer->out_features; j++) {
-      size_t weight_index = (size_t)j * (size_t)layer->in_features + (size_t)i;
-      double weight = layer->weights[weight_index];
-      double contribution = weight * d_output[j];
-      sum = sum + contribution;
-    }
-    d_input[i] = sum;
-  }
-
-  // The backward pass is done.
-  return 0;
+  return pass->d_weight != NULL && pass->d_bias != NULL;
 }
 
 /**
- * Check whether the rows backward has a NULL pointer argument: the dense
- * layer, the rows' input, the rows' output gradient, the weight gradient or
- * the bias gradient. The input gradient is not checked: a NULL d_input is
- * allowed and skips the input gradient.
+ * Tell whether no gradient shares memory with what the pass reads, or with another gradient.
  *
  * @param const struct dense_layer *layer
- *   The dense layer, or NULL.
- * @param const double *input
- *   The rows' input, or NULL.
- * @param const double *d_output
- *   The rows' output gradient, or NULL.
- * @param const double *d_weight
- *   The weight gradient out-parameter, or NULL.
- * @param const double *d_bias
- *   The bias gradient out-parameter, or NULL.
+ *   The dense layer.
+ * @param const struct dense_backward_pass *pass
+ *   The arrays of the pass.
+ * @param size_t rows
+ *   The number of rows.
  *
  * @return int
- *   Returns 0 when every pointer is non-NULL, 1 when any is NULL.
+ *   1 when none does; otherwise 0.
  */
-static int dense_backward_rows_has_null_pointer(const struct dense_layer *layer, const double *input, const double *d_output, const double *d_weight, const double *d_bias) {
-  if (layer == NULL || input == NULL || d_output == NULL || d_weight == NULL || d_bias == NULL) {
-    return 1;
-  }
-  return 0;
+static int are_gradients_apart(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
+  size_t in_features = (size_t)layer->in_features;
+  size_t out_features = (size_t)layer->out_features;
+  const struct dense_block blocks[] = {
+    {.values = pass->input, .count = rows * in_features, .is_written = 0},
+    {.values = pass->d_output, .count = rows * out_features, .is_written = 0},
+    {.values = layer->weights, .count = out_features * in_features, .is_written = 0},
+    {.values = layer->bias, .count = out_features, .is_written = 0},
+    {.values = pass->d_input, .count = rows * in_features, .is_written = 1},
+    {.values = pass->d_weight, .count = out_features * in_features, .is_written = 1},
+    {.values = pass->d_bias, .count = out_features, .is_written = 1},
+  };
+  return dense_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
 }
 
 /**
@@ -146,7 +97,7 @@ static inline void write_sums(const struct dense_products *products, double *sum
   for (size_t i = 0; i < width; i++) {
     sums[i] = 0.0;
   }
-  dense_products_add(products, sums, width);
+  dense_products_add_unchecked(products, sums, width);
 }
 
 /**
@@ -157,23 +108,19 @@ static inline void write_sums(const struct dense_products *products, double *sum
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
- * @param const double *input
- *   The input of the rows, rows x in_features, row-major.
- * @param const double *d_output
- *   The output gradient of the rows, rows x out_features, row-major.
- * @param double *d_weight
- *   The gradient buffer of the weights, out_features x in_features; overwritten.
- * @param int rows
- *   The number of rows; must be positive.
+ * @param const struct dense_backward_pass *pass
+ *   The arrays of the pass.
+ * @param size_t rows
+ *   The number of rows.
  */
-static void write_weight_gradient(const struct dense_layer *layer, const double *input, const double *d_output, double *d_weight, int rows) {
+static void write_weight_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
   size_t in_features = (size_t)layer->in_features;
   size_t out_features = (size_t)layer->out_features;
-  struct dense_products products = {.factor_step = out_features, .rows = input, .row_step = in_features, .count = (size_t)rows};
+  struct dense_products products = {.factor_step = out_features, .rows = pass->input, .row_step = in_features, .count = rows};
   for (size_t j = 0; j < out_features; j++) {
     // The gradients of output j, one per row, are the factors of the input's rows.
-    products.factors = &d_output[j];
-    write_sums(&products, &d_weight[j * in_features], in_features);
+    products.factors = &pass->d_output[j];
+    write_sums(&products, &pass->d_weight[j * in_features], in_features);
   }
 }
 
@@ -181,24 +128,24 @@ static void write_weight_gradient(const struct dense_layer *layer, const double 
  * Write the gradient of the bias: the sum over the rows of the output gradient. Each sum
  * starts at 0.0 and adds the rows in order.
  *
+ * Formula: d_bias[j] = sum_t d_output[t * out_features + j]
+ *
  * @param const struct dense_layer *layer
  *   The dense layer.
- * @param const double *d_output
- *   The output gradient of the rows, rows x out_features, row-major.
- * @param double *d_bias
- *   The gradient buffer of the bias, out_features values; overwritten.
- * @param int rows
- *   The number of rows; must be positive.
+ * @param const struct dense_backward_pass *pass
+ *   The arrays of the pass.
+ * @param size_t rows
+ *   The number of rows.
  */
-static void write_bias_gradient(const struct dense_layer *layer, const double *d_output, double *d_bias, int rows) {
+static void write_bias_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
   size_t out_features = (size_t)layer->out_features;
   for (size_t j = 0; j < out_features; j++) {
-    d_bias[j] = 0.0;
+    pass->d_bias[j] = 0.0;
   }
-  for (size_t t = 0; t < (size_t)rows; t++) {
-    const double *row = &d_output[t * out_features];
+  for (size_t t = 0; t < rows; t++) {
+    const double *row = &pass->d_output[t * out_features];
     for (size_t j = 0; j < out_features; j++) {
-      d_bias[j] = d_bias[j] + row[j];
+      pass->d_bias[j] = pass->d_bias[j] + row[j];
     }
   }
 }
@@ -212,37 +159,42 @@ static void write_bias_gradient(const struct dense_layer *layer, const double *d
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
- * @param const double *d_output
- *   The output gradient of the rows, rows x out_features, row-major.
- * @param double *d_input
- *   The input gradient buffer, rows x in_features; overwritten.
- * @param int rows
- *   The number of rows; must be positive.
+ * @param const struct dense_backward_pass *pass
+ *   The arrays of the pass.
+ * @param size_t rows
+ *   The number of rows.
  */
-static void write_input_gradient(const struct dense_layer *layer, const double *d_output, double *d_input, int rows) {
+static void write_input_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
   size_t in_features = (size_t)layer->in_features;
   size_t out_features = (size_t)layer->out_features;
   struct dense_products products = {.factor_step = 1, .rows = layer->weights, .row_step = in_features, .count = out_features};
-  for (size_t t = 0; t < (size_t)rows; t++) {
+  for (size_t t = 0; t < rows; t++) {
     // The row's output gradients are the factors of the weights' rows, one per output.
-    products.factors = &d_output[t * out_features];
-    write_sums(&products, &d_input[t * in_features], in_features);
+    products.factors = &pass->d_output[t * out_features];
+    write_sums(&products, &pass->d_input[t * in_features], in_features);
   }
 }
 
 /** {@inheritdoc} */
-int dense_layer_backward_rows(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows) {
-  if (dense_backward_rows_has_null_pointer(layer, input, d_output, d_weight, d_bias)) {
+int dense_layer_backward_rows(const struct dense_layer *layer, const struct dense_backward_pass *pass, int rows) {
+  if (layer == NULL || pass == NULL) {
     return 1;
   }
-  if (rows < 1) {
+  if (!is_pass_complete(pass) || !dense_layer_takes_rows(layer, rows)) {
     return 1;
   }
-  write_weight_gradient(layer, input, d_output, d_weight, rows);
-  write_bias_gradient(layer, d_output, d_bias, rows);
-  // A layer whose input is the data needs no gradient of it.
-  if (d_input != NULL) {
-    write_input_gradient(layer, d_output, d_input, rows);
+  if (!are_gradients_apart(layer, pass, (size_t)rows)) {
+    return 1;
+  }
+  write_weight_gradient(layer, pass, (size_t)rows);
+  write_bias_gradient(layer, pass, (size_t)rows);
+  if (pass->d_input != NULL) {
+    write_input_gradient(layer, pass, (size_t)rows);
   }
   return 0;
+}
+
+/** {@inheritdoc} */
+int dense_layer_backward(const struct dense_layer *layer, const struct dense_backward_pass *pass) {
+  return dense_layer_backward_rows(layer, pass, 1);
 }

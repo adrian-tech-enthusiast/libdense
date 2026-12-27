@@ -5,6 +5,8 @@
 
 #include <stddef.h>
 #include "../include/dense.h"
+#include "blocks.h"
+#include "layer.h"
 #include "products.h"
 
 /**
@@ -119,15 +121,6 @@ static void compute_row(const struct dense_layer *layer, const double *input, do
   }
 }
 
-/** {@inheritdoc} */
-int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output) {
-  if (layer == NULL || input == NULL || output == NULL) {
-    return 1;
-  }
-  compute_row(layer, input, output);
-  return 0;
-}
-
 /**
  * Compute the output of one row after the other.
  *
@@ -159,7 +152,7 @@ static void start_with_bias(const struct forward_pass *pass) {
 
 /**
  * Turn a block of the weights: the weights of one input to all outputs of the block then
- * stand side by side, as dense_products_add() needs them.
+ * stand side by side, as dense_products_add_unchecked() needs them.
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
@@ -197,7 +190,7 @@ static void add_turned_weights(const struct forward_pass *pass, const struct tur
   for (size_t t = 0; t < pass->rows; t++) {
     products.factors = &pass->input[(t * in_features) + block->first_input];
     double *sums = &pass->output[(t * out_features) + block->first_output];
-    dense_products_add(&products, sums, block->output_count);
+    dense_products_add_unchecked(&products, sums, block->output_count);
   }
 }
 
@@ -220,15 +213,39 @@ static void add_all_weights(const struct forward_pass *pass) {
   }
 }
 
+/**
+ * Tell whether the place for the output shares no memory with what the pass reads.
+ *
+ * @param const struct forward_pass *pass
+ *   The layer and the rows.
+ *
+ * @return int
+ *   1 when it shares none; otherwise 0.
+ */
+static int is_output_apart(const struct forward_pass *pass) {
+  size_t in_features = (size_t)pass->layer->in_features;
+  size_t out_features = (size_t)pass->layer->out_features;
+  const struct dense_block blocks[] = {
+    {.values = pass->input, .count = pass->rows * in_features, .is_written = 0},
+    {.values = pass->layer->weights, .count = out_features * in_features, .is_written = 0},
+    {.values = pass->layer->bias, .count = out_features, .is_written = 0},
+    {.values = pass->output, .count = pass->rows * out_features, .is_written = 1},
+  };
+  return dense_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
+}
+
 /** {@inheritdoc} */
 int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows) {
   if (layer == NULL || input == NULL || output == NULL) {
     return 1;
   }
-  if (rows < 1) {
+  if (!dense_layer_takes_rows(layer, rows)) {
     return 1;
   }
   const struct forward_pass pass = {.layer = layer, .input = input, .output = output, .rows = (size_t)rows};
+  if (!is_output_apart(&pass)) {
+    return 1;
+  }
   if (rows < MIN_BLOCK_ROWS || layer->out_features < DENSE_MIN_SUMS) {
     compute_each_row(&pass);
     return 0;
@@ -236,4 +253,9 @@ int dense_layer_forward_rows(const struct dense_layer *layer, const double *inpu
   start_with_bias(&pass);
   add_all_weights(&pass);
   return 0;
+}
+
+/** {@inheritdoc} */
+int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output) {
+  return dense_layer_forward_rows(layer, input, output, 1);
 }
