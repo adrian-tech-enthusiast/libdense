@@ -17,8 +17,10 @@ gradients follow the paper on back-propagation by
   the library holds no global state, and the same numbers give the same weights.
 - **Many rows at once:** `dense_layer_forward_rows()` and `dense_layer_backward_rows()` run the
   layer over each row of a block. The gradients of the weights and the bias are summed over the
-  rows, and a NULL input gradient is skipped. Both calculate several sums at once, and each sum still
-  adds its products in the order of the formula, so the results don't depend on it.
+  rows. Both calculate several sums at once, and each sum still adds its products in the order of
+  the formula, so the results don't depend on it.
+- **Wrong numbers are refused:** a call whose result would be written over a value that is still
+  needed returns 1 and writes nothing, and so does a generator that leaves its range.
 - **Double precision** throughout.
 
 ## Standards and papers
@@ -45,7 +47,7 @@ You need a C compiler, such as `gcc` or `clang`. This library comes first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v1.0.0) or later | gives the memory, and lets your program replace where it comes from |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v2.2.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
 
 ## Installation
 
@@ -153,18 +155,28 @@ Each function is described in [`include/dense.h`](include/dense.h).
 |---|---|
 | `struct dense_layer *dense_layer_create(int in_features, int out_features)` | Creates a layer with the given shape, weights and bias zero-filled; NULL when a dimension is below 1, when the weights are larger than a `size_t` can say, or when the memory is missing. |
 | `void dense_layer_destroy(struct dense_layer *layer)` | Frees a layer; NULL does nothing. |
-| `int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state)` | Draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features)]` from the caller's generator and zeroes the bias; 0 on success, 1 on a NULL layer or generator. |
-| `int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output)` | The forward pass `y = W x + b`; 0 on success, 1 on a NULL argument. |
-| `int dense_layer_backward(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias)` | The gradients of the input, the weights and the bias; 0 on success, 1 on a NULL argument. |
-| `int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows)` | The forward pass over each of the `rows` rows of a row-major block; 0 on success, 1 on a NULL argument or on `rows` below 1. |
-| `int dense_layer_backward_rows(const struct dense_layer *layer, const double *input, const double *d_output, double *d_input, double *d_weight, double *d_bias, int rows)` | The gradients summed over the rows, each sum starting at 0.0; a NULL `d_input` skips the input gradient; 0 on success, 1 on another NULL argument or on `rows` below 1. |
-| `int dense_add_products(const struct dense_products *products, double *sums, size_t width)` | Adds the products of some rows with their factors to a row of `width` sums, in the order of the rows. The struct names the rows, the factors, their steps and their count. 0 on success, 1 on a NULL argument or a NULL pointer in the struct. |
+| `int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state)` | Draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features)]` from the caller's generator, and sets the bias to 0. It refuses a generator that gives a number outside of `[0, 1)`; all parameters are 0 then. |
+| `int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output)` | The forward pass `y = W x + b` for one row. |
+| `int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows)` | The same for each of the `rows` rows of a row-major block. |
+| `int dense_layer_backward(const struct dense_layer *layer, const struct dense_backward_pass *pass)` | The gradients of the input, the weights and the bias for one row. |
+| `int dense_layer_backward_rows(const struct dense_layer *layer, const struct dense_backward_pass *pass, int rows)` | The same for `rows` rows: the gradients of the weights and the bias are the sums over the rows. |
+| `int dense_add_products(const struct dense_products *products, double *sums, size_t width)` | Adds the products of some rows with their factors to a row of `width` sums, in the order of the rows. The struct names the rows, the factors, their steps and their count. |
+| `int dense_layer_in_features(const struct dense_layer *layer)`, `int dense_layer_out_features(const struct dense_layer *layer)` | The shape of the layer; 0 for a NULL layer. |
 | `double *dense_layer_weights(struct dense_layer *layer)` | The `out_features x in_features` row-major weights; NULL for a NULL layer. |
 | `double *dense_layer_bias(struct dense_layer *layer)` | The `out_features` bias values; NULL for a NULL layer. |
 
-The layer's shape and parameters are public: `struct dense_layer` holds `in_features`,
-`out_features`, the `out_features x in_features` row-major `weights` and the `bias`. Dependents read
-and write the parameter values through the accessors above.
+A function that returns an `int` status gives 0 when it did its work. It gives 1 and writes
+nothing when a pointer is NULL where one is needed, when the number of rows is below 1 or so large
+that a `size_t` can't hold the size of an array, or when an array that it writes shares memory
+with another array of the call or with the layer. Only `dense_layer_init()` writes when it refuses
+a number of the generator: it sets all parameters to 0.
+
+`struct dense_backward_pass` names the arrays of a backward pass:
+
+| Field | What it is |
+|---|---|
+| `input`, `d_output` | what goes in: the input of the forward pass, and the gradient of the loss with respect to the output |
+| `d_input`, `d_weight`, `d_bias` | what comes out: the gradients of the input, the weights and the bias. Only `d_input` may be `NULL`, and is skipped then |
 
 ## License
 

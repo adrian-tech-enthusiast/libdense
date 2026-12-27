@@ -7,9 +7,10 @@
 #include <limits.h>
 #include <math.h>
 #include <stddef.h>
-#include <stdint.h>
 #include <allocator.h>
 #include "../include/dense.h"
+#include "blocks.h"
+#include "layer.h"
 
 /**
  * What the library assumes about the machine. A compiler that has it otherwise
@@ -19,8 +20,8 @@ _Static_assert(INT_MAX == 2147483647, "libdense needs an int of 32 bits: it coun
 _Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdense needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
 
 /**
- * Tell whether a layer can have this shape: both numbers are positive, and the weights fit
- * the address space.
+ * Tell whether a layer can have this shape: both numbers are positive, and a size_t can hold
+ * the size of the weights.
  *
  * @param int in_features
  *   The number of input features.
@@ -35,41 +36,12 @@ static int is_shape_allowed(int in_features, int out_features) {
     return 0;
   }
   // It divides, because with a size_t of 32 bits the product could wrap around.
-  size_t most_weights = SIZE_MAX / sizeof(double);
-  return (size_t)in_features <= most_weights / (size_t)out_features;
+  return (size_t)in_features <= DENSE_MOST_VALUES / (size_t)out_features;
 }
 
-/**
- * Count the weights of a layer.
- *
- * @param const struct dense_layer *layer
- *   The dense layer.
- *
- * @return size_t
- *   One weight for each pair of an input and an output.
- */
-static size_t count_weights(const struct dense_layer *layer) {
+/** {@inheritdoc} */
+size_t dense_layer_weight_count(const struct dense_layer *layer) {
   return (size_t)layer->out_features * (size_t)layer->in_features;
-}
-
-/**
- * Allocate an array of zeros.
- *
- * @param size_t count
- *   The number of values.
- *
- * @return double*
- *   The array; NULL when there is no memory for it.
- */
-static double *allocate_zeros(size_t count) {
-  double *values = allocator_allocate(count, sizeof(double));
-  if (values == NULL) {
-    return NULL;
-  }
-  for (size_t i = 0; i < count; i++) {
-    values[i] = 0.0;
-  }
-  return values;
 }
 
 /** {@inheritdoc} */
@@ -83,10 +55,12 @@ struct dense_layer *dense_layer_create(int in_features, int out_features) {
   }
   layer->in_features = in_features;
   layer->out_features = out_features;
-  size_t weight_count = count_weights(layer);
+  int longest_row = (in_features > out_features) ? in_features : out_features;
+  layer->most_rows = DENSE_MOST_VALUES / (size_t)longest_row;
+  size_t weight_count = dense_layer_weight_count(layer);
   // The parameters are 0, so a layer that nobody initialized computes nothing by accident.
-  layer->weights = allocate_zeros(weight_count);
-  layer->bias = allocate_zeros((size_t)out_features);
+  layer->weights = allocator_allocate_zeroed(weight_count, sizeof(double));
+  layer->bias = allocator_allocate_zeroed((size_t)out_features, sizeof(double));
   if (layer->weights == NULL || layer->bias == NULL) {
     dense_layer_destroy(layer);
     return NULL;
@@ -114,13 +88,37 @@ void dense_layer_destroy(struct dense_layer *layer) {
  *   The caller's generator, with numbers in [0, 1).
  * @param void *state
  *   What the generator gets.
+ *
+ * @return int
+ *   0 when every weight is drawn; 1 when the generator gives another number. The weights
+ *   before it are drawn then.
  */
-static void draw_weights(struct dense_layer *layer, double (*uniform)(void *state), void *state) {
+static int draw_weights(struct dense_layer *layer, double (*uniform)(void *state), void *state) {
   double bound = 1.0 / sqrt((double)layer->in_features);
-  size_t weight_count = count_weights(layer);
+  size_t weight_count = dense_layer_weight_count(layer);
   for (size_t i = 0; i < weight_count; i++) {
     double draw = uniform(state);
+    // It asks what is right, so NaN is refused too.
+    int is_draw_allowed = draw >= 0.0 && draw < 1.0;
+    if (is_draw_allowed == 0) {
+      return 1;
+    }
     layer->weights[i] = -bound + draw * 2.0 * bound;
+  }
+  return 0;
+}
+
+/**
+ * Set some values to 0.
+ *
+ * @param double *values
+ *   The values.
+ * @param size_t count
+ *   The number of values.
+ */
+static void set_to_zero(double *values, size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    values[i] = 0.0;
   }
 }
 
@@ -129,11 +127,24 @@ int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), 
   if (layer == NULL || uniform == NULL) {
     return 1;
   }
-  draw_weights(layer, uniform, state);
-  for (int j = 0; j < layer->out_features; j++) {
-    layer->bias[j] = 0.0;
+  set_to_zero(layer->bias, (size_t)layer->out_features);
+  int status = draw_weights(layer, uniform, state);
+  if (status != 0) {
+    // No layer is left with a part of its weights drawn.
+    size_t weight_count = dense_layer_weight_count(layer);
+    set_to_zero(layer->weights, weight_count);
   }
-  return 0;
+  return status;
+}
+
+/** {@inheritdoc} */
+int dense_layer_in_features(const struct dense_layer *layer) {
+  return (layer == NULL) ? 0 : layer->in_features;
+}
+
+/** {@inheritdoc} */
+int dense_layer_out_features(const struct dense_layer *layer) {
+  return (layer == NULL) ? 0 : layer->out_features;
 }
 
 /** {@inheritdoc} */
@@ -144,4 +155,9 @@ double *dense_layer_weights(struct dense_layer *layer) {
 /** {@inheritdoc} */
 double *dense_layer_bias(struct dense_layer *layer) {
   return (layer == NULL) ? NULL : layer->bias;
+}
+
+/** {@inheritdoc} */
+int dense_layer_takes_rows(const struct dense_layer *layer, int rows) {
+  return rows >= 1 && (size_t)rows <= layer->most_rows;
 }

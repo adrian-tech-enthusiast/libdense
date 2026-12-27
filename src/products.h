@@ -12,14 +12,15 @@
 #include "../include/dense.h"
 
 /**
- * The fewest sums side by side for which dense_products_add() is faster than plain loops.
- * Narrower layers use the plain loops, with the same results.
+ * The fewest sums side by side for which dense_add_products_unchecked() is faster than plain
+ * loops. Narrower layers use the plain loops, with the same results.
  */
 #define DENSE_MIN_SUMS 8
 
 /**
  * Add the products of the rows with their factors to the sums, in the order of the rows:
- * dense_add_products() for a caller that has checked the pointers.
+ * dense_add_products() for a caller that knows the answers to its questions. No pointer is
+ * NULL, no step is 0, and the sums share no memory with the rows or the factors.
  *
  * @param const struct dense_products *products
  *   The rows and their factors.
@@ -28,6 +29,6 @@
  * @param size_t width
  *   The number of sums.
  */
-void dense_products_add(const struct dense_products *products, double *sums, size_t width);
+void dense_add_products_unchecked(const struct dense_products *products, double *sums, size_t width);
 
 #endif // PRODUCTS_H

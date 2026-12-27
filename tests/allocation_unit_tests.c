@@ -71,7 +71,9 @@ static enum job_result create_layer(void) {
   if (layer == NULL) {
     return JOB_REFUSED;
   }
-  const double sum = layer->weights[0] + layer->weights[1] + layer->bias[0];
+  const double *weights = dense_layer_weights(layer);
+  const double *bias = dense_layer_bias(layer);
+  const double sum = weights[0] + weights[1] + bias[0];
   dense_layer_destroy(layer);
   return (sum == 0.0) ? JOB_DONE : JOB_WRONG;
 }
@@ -97,8 +99,9 @@ static enum job_result make_passes(void) {
   int status = dense_layer_init(layer, draw_constant, &draw);
   status += dense_layer_forward(layer, input, output);
   status += dense_layer_forward_rows(layer, input, output, 1);
-  status += dense_layer_backward(layer, input, d_output, d_input, d_weight, d_bias);
-  status += dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, d_bias, 1);
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  status += dense_layer_backward(layer, &pass);
+  status += dense_layer_backward_rows(layer, &pass, 1);
   dense_layer_destroy(layer);
   return (status == 0) ? JOB_DONE : JOB_WRONG;
 }
