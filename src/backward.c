@@ -61,6 +61,24 @@ static int are_gradients_apart(const struct dense_layer *layer, const struct den
 }
 
 /**
+ * Write the products of a single row with its factor: the sums when there is nothing to add up.
+ *
+ * @param const struct dense_products *products
+ *   The row and its factor.
+ * @param double *sums
+ *   The place for the products.
+ * @param size_t width
+ *   The number of products.
+ */
+static inline void write_single_row(const struct dense_products *products, double *sums, size_t width) {
+  double factor = products->factors[0];
+  for (size_t i = 0; i < width; i++) {
+    // A sum starts at 0.0, so a product of -0.0 gives 0.0 here too.
+    sums[i] = 0.0 + (factor * products->rows[i]);
+  }
+}
+
+/**
  * Add up the products of one column, one after the other, from 0.0 on.
  *
  * @param const struct dense_products *products
@@ -93,6 +111,12 @@ static inline double sum_column(const struct dense_products *products, size_t co
  *   The number of sums.
  */
 static inline void write_sums(const struct dense_products *products, double *sums, size_t width) {
+  // The usual case of a program that trains with one row at a time. The way through the blocks
+  // would take about twice the time for it.
+  if (products->count == 1) {
+    write_single_row(products, sums, width);
+    return;
+  }
   if (width < DENSE_MIN_SUMS) {
     for (size_t i = 0; i < width; i++) {
       sums[i] = sum_column(products, i);

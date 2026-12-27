@@ -294,9 +294,9 @@ These calls compile as before, and answer otherwise:
 | `dense_layer_backward()` where a gradient was `-0.0` | gave `-0.0` | gives `0.0`. All other results have the same bits |
 
 **One row at a time takes longer in a small layer,** because each call looks at its arrays first.
-For 8 inputs and 8 outputs, the forward pass takes 38 ns in place of 21, and the backward pass 190
-in place of 53. For 64 inputs and outputs, the backward pass is faster than before. Give many rows
-to one call of `dense_layer_forward_rows()` or `dense_layer_backward_rows()`.
+For 8 inputs and 8 outputs, the forward pass takes 39 ns in place of 27, and the backward pass 88
+in place of 51. From 16 inputs and outputs on, the backward pass is faster than before. Give many
+rows to one call of `dense_layer_forward_rows()` or `dense_layer_backward_rows()`.
 
 Version 3 needs liballocator 2.3.0 or later.
 
