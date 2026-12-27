@@ -19,8 +19,9 @@ gradients follow the paper on back-propagation by
   layer over each row of a block. The gradients of the weights and the bias are summed over the
   rows. Both calculate several sums at once, and each sum still adds its products in the order of
   the formula, so the results don't depend on it.
-- **Wrong numbers are refused:** a call whose result would be written over a value that is still
-  needed returns 1 and writes nothing, and so does a generator that leaves its range.
+- **Wrong calls are refused:** a call whose result would be written over a value that is still
+  needed returns 1 and writes nothing. When the generator of the first weights leaves its range,
+  the call returns 1 and all parameters are 0.
 - **Double precision** throughout.
 
 ## Standards and papers
@@ -71,8 +72,15 @@ install version 2.1.1:
    ```
 
 To put the library into your program instead, link `libdense.a` from the same release, and
-`liballocator.a` after it. To build both yourself, clone the repository and run
-`.github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`.
+`liballocator.a` after it:
+
+```bash
+gcc -o my_program my_program.c libdense.a liballocator.a -lm
+```
+
+To build both yourself, clone the repository and run `.github/build.sh install`, which writes to
+`/usr/local`, or to the folder in `PREFIX`. It compiles with `-ffp-contract=off`, so one row and
+many rows give the same bits on every machine. Without this option, the last digits can differ.
 
 ## Usage
 
@@ -223,14 +231,17 @@ Each function is described in [`include/dense.h`](include/dense.h).
 | `int dense_layer_backward_rows(const struct dense_layer *layer, const struct dense_backward_pass *pass, int rows)` | The same for `rows` rows: the gradients of the weights and the bias are the sums over the rows. |
 | `int dense_add_products(const struct dense_products *products, double *sums, size_t width)` | Adds the products of some rows with their factors to a row of `width` sums, in the order of the rows. The struct names the rows, the factors, their steps and their count. |
 | `int dense_layer_in_features(const struct dense_layer *layer)`, `int dense_layer_out_features(const struct dense_layer *layer)` | The shape of the layer; 0 for a NULL layer. |
-| `double *dense_layer_weights(struct dense_layer *layer)` | The `out_features x in_features` row-major weights; NULL for a NULL layer. |
-| `double *dense_layer_bias(struct dense_layer *layer)` | The `out_features` bias values; NULL for a NULL layer. |
+| `double *dense_layer_weights(const struct dense_layer *layer)` | The `out_features x in_features` row-major weights, to read and to write; NULL for a NULL layer. |
+| `double *dense_layer_bias(const struct dense_layer *layer)` | The `out_features` bias values, to read and to write; NULL for a NULL layer. |
 
 A function that returns an `int` status gives 0 when it did its work. It gives 1 and writes
 nothing when a pointer is NULL where one is needed, when the number of rows is below 1 or so large
 that a `size_t` can't hold the size of an array, or when an array that it writes shares memory
-with another array of the call or with the layer. Only `dense_layer_init()` writes when it refuses
-a number of the generator: it sets all parameters to 0.
+with another array of the call or with the layer. Two functions differ:
+
+- `dense_layer_init()` sets all parameters to 0 when it refuses a number of the generator.
+- `dense_add_products()` gives 0 for a count of 0 rows or for no sums, because there is nothing to
+  add. It refuses a step of 0.
 
 `struct dense_backward_pass` names the arrays of a backward pass:
 
@@ -254,12 +265,17 @@ These calls compile as before, and answer otherwise:
 
 | Call | Version 2 | Version 3 |
 |---|---|---|
-| a pass, or `dense_add_products()`, that writes an array which shares memory with another one | returned 0, with wrong numbers | returns 1, and writes nothing |
+| a pass, or `dense_add_products()`, that writes an array which shares memory with another one | returned 0, mostly with wrong numbers | returns 1, and writes nothing |
 | `dense_add_products()` with sums that stand between two rows or between two factors | returned 0, with the right sums | returns 1, and writes nothing |
 | `dense_add_products()` with a step of 0 | took the first row or the first factor again and again | returns 1, and writes nothing |
 | `dense_layer_init()` with a generator that gives 1, NaN, or another number outside of `[0, 1)` | wrote what came of it | returns 1, and all parameters are 0 |
 | `dense_layer_backward()` with `NULL` for `d_input` | returned 1 | skips this gradient, as `dense_layer_backward_rows()` does |
 | `dense_layer_backward()` where a gradient was `-0.0` | gave `-0.0` | gives `0.0`. All other results have the same bits |
+
+**One row at a time takes longer in a small layer,** because each call looks at its arrays first.
+For 8 inputs and 8 outputs, the forward pass takes 38 ns in place of 21, and the backward pass 190
+in place of 53. For 64 inputs and outputs, the backward pass is faster than before. Give many rows
+to one call of `dense_layer_forward_rows()` or `dense_layer_backward_rows()`.
 
 Version 3 needs liballocator 2.3.0 or later.
 

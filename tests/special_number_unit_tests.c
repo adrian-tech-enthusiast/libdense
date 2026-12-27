@@ -14,6 +14,7 @@
 #include "../include/dense.h"
 #include "../src/layer.h"
 #include "special_number_unit_tests.h"
+#include "test_layers.h"
 
 /**
  * The largest shape of a layer here, and the most rows.
@@ -186,9 +187,9 @@ static int check_backward(const struct special_case *test, const struct dense_la
  *   How many checks failed.
  */
 static int check_layer(int features) {
-  struct dense_layer *layer = dense_layer_create(features, features);
+  struct dense_layer *layer = create_zero_layer(features, features);
   if (layer == NULL) {
-    return unit_test_report("dense_layer_create()", 0, "has memory for a small layer");
+    return 1;
   }
   size_t weight_count = (size_t)features * (size_t)features;
   double *weights = dense_layer_weights(layer);

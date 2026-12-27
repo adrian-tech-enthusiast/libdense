@@ -13,6 +13,7 @@
 #include "../include/dense.h"
 #include "../src/layer.h"
 #include "layer_unit_tests.h"
+#include "test_layers.h"
 
 /**
  * How far a weight may be from the one that was calculated by hand.
@@ -95,9 +96,9 @@ static int check_refused_shapes(void) {
  *   How many checks failed.
  */
 static int check_new_layer(int in_features, int out_features, size_t longer) {
-  struct dense_layer *layer = dense_layer_create(in_features, out_features);
+  struct dense_layer *layer = create_zero_layer(in_features, out_features);
   if (layer == NULL) {
-    return unit_test_report("dense_layer_create()", 0, "has memory for a small layer");
+    return 1;
   }
   static const double zeros[20] = {0.0};
   size_t weight_count = (size_t)in_features * (size_t)out_features;
@@ -137,9 +138,9 @@ static const double draws[] = {0.0, 0.25, 0.5, 0.75};
  */
 static int check_first_weights(int in_features, double bound) {
   int out_features = 4 / in_features;
-  struct dense_layer *layer = dense_layer_create(in_features, out_features);
+  struct dense_layer *layer = create_zero_layer(in_features, out_features);
   if (layer == NULL) {
-    return unit_test_report("dense_layer_create()", 0, "has memory for a small layer");
+    return 1;
   }
   const double expected[] = {-bound, -0.5 * bound, 0.0, 0.5 * bound};
   static const double zeros[4] = {0.0};
@@ -165,9 +166,9 @@ static int check_first_weights(int in_features, double bound) {
  *   How many checks failed.
  */
 static int check_same_numbers(void) {
-  struct dense_layer *layer = dense_layer_create(2, 3);
+  struct dense_layer *layer = create_zero_layer(2, 3);
   if (layer == NULL) {
-    return unit_test_report("dense_layer_create()", 0, "has memory for a small layer");
+    return 1;
   }
   static const double numbers[] = {0.2, 0.4, 0.6, 0.8, 0.1, 0.9};
   struct unit_test_planned_numbers planned = {.numbers = numbers, .count = 6, .given_count = 0};
@@ -186,6 +187,37 @@ static int check_same_numbers(void) {
   return failure_count;
 }
 
+/**
+ * Check that a program can save the parameters of a layer that it only has as const, and
+ * change them all the same: they are values of the layer, and no part of it.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_const_layer(void) {
+  static const double weights[] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+  static const double bias[] = {7.0, 8.0, 9.0};
+  static const double input[] = {1.0, 1.0};
+  static const double expected[] = {10.0, 23.0, 21.0};
+  struct dense_layer *layer = create_test_layer(2, 3, weights, bias);
+  if (layer == NULL) {
+    return 1;
+  }
+  const struct dense_layer *const_layer = layer;
+  double *layer_weights = dense_layer_weights(const_layer);
+  double *layer_bias = dense_layer_bias(const_layer);
+  int failure_count = unit_test_array("the weights of a const layer", layer_weights, weights, 6, 0.0);
+  failure_count += unit_test_array("the bias of a const layer", layer_bias, bias, 3, 0.0);
+  layer_weights[3] = 12.0;
+  layer_bias[2] = 10.0;
+  double output[3];
+  int status = dense_layer_forward(const_layer, input, output);
+  failure_count += unit_test_report("dense_layer_forward()", status == 0, "takes a const layer");
+  failure_count += unit_test_array("the output of a const layer with a new weight and a new bias", output, expected, 3, 0.0);
+  dense_layer_destroy(layer);
+  return failure_count;
+}
+
 /** {@inheritdoc} */
 int run_layer_unit_tests(void) {
   int failure_count = check_refused_shapes();
@@ -196,5 +228,6 @@ int run_layer_unit_tests(void) {
   // The outputs would give a range up to 1.
   failure_count += check_first_weights(4, 0.5);
   failure_count += check_same_numbers();
+  failure_count += check_const_layer();
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

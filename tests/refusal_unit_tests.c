@@ -30,11 +30,6 @@
 #define ARRAY_ROWS 3
 
 /**
- * What the place for a result holds before a call: no result is so large.
- */
-#define UNTOUCHED 12345.0
-
-/**
  * The room for the name of a check.
  */
 #define NAME_SIZE 120
@@ -46,8 +41,8 @@ static double layer_weights[OUTPUTS * INPUTS] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
 static double layer_bias[OUTPUTS] = {0.5, -0.5, 0.25};
 
 /**
- * The layer. Only on a machine with addresses of 32 bits is a number of rows too large that an
- * int can hold, so this layer says itself how many it takes.
+ * The layer. Only with very many features is a number of rows too large that an int can hold,
+ * so this layer says itself how many it takes.
  */
 static const struct dense_layer small_layer = {.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = MOST_ROWS, .weights = layer_weights, .bias = layer_bias};
 
@@ -56,39 +51,6 @@ static const struct dense_layer small_layer = {.in_features = INPUTS, .out_featu
  */
 static const double rows_input[ARRAY_ROWS * INPUTS] = {1.0, -1.0, 2.0, 0.5, 3.0, 4.0};
 static const double rows_d_output[ARRAY_ROWS * OUTPUTS] = {1.0, 2.0, 3.0, -1.0, -2.0, -3.0, 4.0, 5.0, 6.0};
-
-/**
- * Count the values of an array that a call has changed.
- *
- * @param const double *values
- *   The array.
- * @param size_t count
- *   The number of its values. Each one was UNTOUCHED.
- *
- * @return int
- *   How many have another value now.
- */
-static int count_changes(const double *values, size_t count) {
-  int change_count = 0;
-  for (size_t i = 0; i < count; i++) {
-    change_count += values[i] != UNTOUCHED;
-  }
-  return change_count;
-}
-
-/**
- * Write UNTOUCHED to an array.
- *
- * @param double *values
- *   The array.
- * @param size_t count
- *   The number of its values.
- */
-static void mark_values(double *values, size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    values[i] = UNTOUCHED;
-  }
-}
 
 /**
  * What a call leaves out, or its number of rows.
@@ -156,14 +118,14 @@ static int check_forward_passes(void) {
   for (size_t i = 0; i < sizeof(refused_forward_passes) / sizeof(refused_forward_passes[0]); i++) {
     const struct refused_pass *test = &refused_forward_passes[i];
     double output[ARRAY_ROWS * OUTPUTS];
-    mark_values(output, ARRAY_ROWS * OUTPUTS);
+    unit_test_mark_values(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
     double *place = (test->has_place == 1) ? output : NULL;
     int status = dense_layer_forward_rows(test->layer, test->input, place, test->rows);
-    int change_count = count_changes(output, ARRAY_ROWS * OUTPUTS);
+    size_t change_count = unit_test_count_changes(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
     failure_count += unit_test_report("dense_layer_forward_rows() refuses", status == 1 && change_count == 0, test->reason);
     if (test->rows == 1) {
       status = dense_layer_forward(test->layer, test->input, place);
-      change_count = count_changes(output, ARRAY_ROWS * OUTPUTS);
+      change_count = unit_test_count_changes(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
       failure_count += unit_test_report("dense_layer_forward() refuses", status == 1 && change_count == 0, test->reason);
     }
   }
@@ -198,7 +160,7 @@ struct gradient_places {
 };
 
 /**
- * Write UNTOUCHED to the places of the gradients, and give a pass that has everything.
+ * Mark the places of the gradients, and give a pass that has everything.
  *
  * @param struct gradient_places *places
  *   The places.
@@ -207,9 +169,9 @@ struct gradient_places {
  *   The pass.
  */
 static struct dense_backward_pass start_pass(struct gradient_places *places) {
-  mark_values(places->d_input, ARRAY_ROWS * INPUTS);
-  mark_values(places->d_weight, OUTPUTS * INPUTS);
-  mark_values(places->d_bias, OUTPUTS);
+  unit_test_mark_values(places->d_input, ARRAY_ROWS * INPUTS, sizeof(double));
+  unit_test_mark_values(places->d_weight, OUTPUTS * INPUTS, sizeof(double));
+  unit_test_mark_values(places->d_bias, OUTPUTS, sizeof(double));
   return (struct dense_backward_pass){.input = rows_input, .d_output = rows_d_output, .d_input = places->d_input, .d_weight = places->d_weight, .d_bias = places->d_bias};
 }
 
@@ -231,9 +193,9 @@ static struct dense_backward_pass start_pass(struct gradient_places *places) {
 static int check_refused_pass(const char *reason, const struct dense_layer *layer, const struct dense_backward_pass *pass, const struct gradient_places *places) {
   int status = dense_layer_backward(layer, pass);
   int status_of_rows = dense_layer_backward_rows(layer, pass, MOST_ROWS);
-  int change_count = count_changes(places->d_input, ARRAY_ROWS * INPUTS);
-  change_count += count_changes(places->d_weight, OUTPUTS * INPUTS);
-  change_count += count_changes(places->d_bias, OUTPUTS);
+  size_t change_count = unit_test_count_changes(places->d_input, ARRAY_ROWS * INPUTS, sizeof(double));
+  change_count += unit_test_count_changes(places->d_weight, OUTPUTS * INPUTS, sizeof(double));
+  change_count += unit_test_count_changes(places->d_bias, OUTPUTS, sizeof(double));
   int failure_count = unit_test_report("dense_layer_backward() refuses", status == 1 && change_count == 0, reason);
   return failure_count + unit_test_report("dense_layer_backward_rows() refuses", status_of_rows == 1 && change_count == 0, reason);
 }
@@ -275,7 +237,7 @@ static int check_backward_rows(void) {
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(refused_rows) / sizeof(refused_rows[0]); i++) {
     int status = dense_layer_backward_rows(&small_layer, &pass, refused_rows[i]);
-    int change_count = count_changes(places.d_bias, OUTPUTS);
+    size_t change_count = unit_test_count_changes(places.d_bias, OUTPUTS, sizeof(double));
     char reason[NAME_SIZE];
     (void)snprintf(reason, sizeof(reason), "%d rows", refused_rows[i]);  // The room is enough for each number.
     failure_count += unit_test_report("dense_layer_backward_rows() refuses", status == 1 && change_count == 0, reason);
@@ -393,11 +355,11 @@ static int check_draw(const struct draw_case *test) {
 static int check_init(void) {
   double weights[OUTPUTS * INPUTS];
   double bias[OUTPUTS];
-  mark_values(weights, OUTPUTS * INPUTS);
-  mark_values(bias, OUTPUTS);
+  unit_test_mark_values(weights, OUTPUTS * INPUTS, sizeof(double));
+  unit_test_mark_values(bias, OUTPUTS, sizeof(double));
   struct dense_layer layer = {.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = MOST_ROWS, .weights = weights, .bias = bias};
   int status = dense_layer_init(&layer, NULL, NULL);
-  int change_count = count_changes(weights, OUTPUTS * INPUTS) + count_changes(bias, OUTPUTS);
+  size_t change_count = unit_test_count_changes(weights, OUTPUTS * INPUTS, sizeof(double)) + unit_test_count_changes(bias, OUTPUTS, sizeof(double));
   int failure_count = unit_test_report("dense_layer_init()", status == 1 && change_count == 0, "refuses no generator");
   struct unit_test_planned_numbers planned = {.numbers = layer_bias, .count = OUTPUTS, .given_count = 0};
   status = dense_layer_init(NULL, unit_test_next_number, &planned);
@@ -469,17 +431,17 @@ static const struct refused_products refused_products[] = {
  */
 static int check_products(void) {
   double sums[2];
-  mark_values(sums, 2);
+  unit_test_mark_values(sums, 2, sizeof(double));
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(refused_products) / sizeof(refused_products[0]); i++) {
     const struct refused_products *test = &refused_products[i];
     int status = dense_add_products(&test->products, sums, test->width);
-    int change_count = count_changes(sums, 2);
+    size_t change_count = unit_test_count_changes(sums, 2, sizeof(double));
     failure_count += unit_test_report("dense_add_products() refuses", status == 1 && change_count == 0, test->reason);
   }
   const struct dense_products products = {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 2, .count = 2};
   int status = dense_add_products(NULL, sums, 2);
-  int change_count = count_changes(sums, 2);
+  size_t change_count = unit_test_count_changes(sums, 2, sizeof(double));
   failure_count += unit_test_report("dense_add_products() refuses", status == 1 && change_count == 0, "no products");
   status = dense_add_products(&products, NULL, 2);
   return failure_count + unit_test_report("dense_add_products() refuses", status == 1, "no sums");

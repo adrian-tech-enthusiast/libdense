@@ -8,10 +8,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <prng.h>
 #include <test.h>
 #include "../include/dense.h"
 #include "../src/layer.h"
 #include "rows_unit_tests.h"
+#include "test_layers.h"
 
 /**
  * The largest shape of the tests. Blocks of 32 inputs and 16 outputs, and passes of 4 rows,
@@ -91,24 +93,20 @@ struct rows_results {
 };
 
 /**
- * Give the next value of a fixed sequence. The values are positive and negative, and some
- * are a million times as large as others: with such values, another order of the additions
- * changes a sum's last digits.
+ * Draw a value. The values are positive and negative, and some are a million times as large as
+ * others: with such values, another order of the additions changes a sum's last digits.
  *
- * @param uint64_t *state
- *   The place in the sequence.
+ * @param struct prng *prng
+ *   The generator.
  *
  * @return double
  *   The value.
  */
-static double draw_value(uint64_t *state) {
+static double draw_value(struct prng *prng) {
   static const double scales[] = {1000.0, 0.001, 1.0, 1.0};
-  // The numbers of Knuth's linear congruential generator MMIX.
-  *state = (*state * 6364136223846793005U) + 1442695040888963407U;
-  uint64_t high_bits = *state >> 32;
-  uint64_t kind = (*state >> 29) & 3U;
-  double value = ((double)high_bits / 4294967296.0) - 0.5;
-  return value * scales[kind];
+  uint64_t kind = prng_next_below(prng, 4);
+  double number = prng_next_double(prng);
+  return (number - 0.5) * scales[kind];
 }
 
 /**
@@ -118,12 +116,12 @@ static double draw_value(uint64_t *state) {
  *   The array.
  * @param size_t count
  *   The number of values.
- * @param uint64_t *state
- *   The place in the sequence.
+ * @param struct prng *prng
+ *   The generator.
  */
-static void fill_values(double *values, size_t count, uint64_t *state) {
+static void fill_values(double *values, size_t count, struct prng *prng) {
   for (size_t i = 0; i < count; i++) {
-    values[i] = draw_value(state);
+    values[i] = draw_value(prng);
   }
 }
 
@@ -280,15 +278,22 @@ static int check_shape(int inputs, int outputs, int rows) {
   static struct rows_input data;
   static struct rows_results actual;
   static struct rows_results expected;
-  struct dense_layer *layer = dense_layer_create(inputs, outputs);
+  struct dense_layer *layer = create_zero_layer(inputs, outputs);
   if (layer == NULL) {
-    return unit_test_report("dense_layer_create()", 0, "has memory for a small layer");
+    return 1;
   }
-  uint64_t state = ((uint64_t)inputs * 1000000U) + ((uint64_t)outputs * 1000U) + (uint64_t)rows;
-  fill_values(layer->weights, (size_t)inputs * (size_t)outputs, &state);
-  fill_values(layer->bias, (size_t)outputs, &state);
-  fill_values(data.input, (size_t)rows * (size_t)inputs, &state);
-  fill_values(data.d_output, (size_t)rows * (size_t)outputs, &state);
+  // Each shape has values of its own.
+  uint64_t seed = ((uint64_t)inputs * 1000000U) + ((uint64_t)outputs * 1000U) + (uint64_t)rows;
+  struct prng *prng = prng_create(seed);
+  if (prng == NULL) {
+    dense_layer_destroy(layer);
+    return unit_test_report("prng_create()", 0, "has memory for a generator");
+  }
+  fill_values(layer->weights, (size_t)inputs * (size_t)outputs, prng);
+  fill_values(layer->bias, (size_t)outputs, prng);
+  fill_values(data.input, (size_t)rows * (size_t)inputs, prng);
+  fill_values(data.d_output, (size_t)rows * (size_t)outputs, prng);
+  prng_destroy(prng);
   expect_output(layer, data.input, (size_t)rows, expected.output);
   expect_parameter_gradients(layer, &data, (size_t)rows, &expected);
   expect_input_gradient(layer, data.d_output, (size_t)rows, expected.d_input);
@@ -345,10 +350,14 @@ static int check_sums(size_t count, size_t width) {
   double rows[MAX_ROWS * ROW_STEP];
   double sums[MAX_OUTPUTS + 1];
   double expected[MAX_OUTPUTS + 1];
-  uint64_t state = (count * 1000U) + width;
-  fill_values(factors, sizeof(factors) / sizeof(factors[0]), &state);
-  fill_values(rows, sizeof(rows) / sizeof(rows[0]), &state);
-  fill_values(sums, width, &state);
+  struct prng *prng = prng_create((count * 1000U) + width);
+  if (prng == NULL) {
+    return unit_test_report("prng_create()", 0, "has memory for a generator");
+  }
+  fill_values(factors, sizeof(factors) / sizeof(factors[0]), prng);
+  fill_values(rows, sizeof(rows) / sizeof(rows[0]), prng);
+  fill_values(sums, width, prng);
+  prng_destroy(prng);
   for (size_t i = width; i <= MAX_OUTPUTS; i++) {
     sums[i] = UNTOUCHED;
   }

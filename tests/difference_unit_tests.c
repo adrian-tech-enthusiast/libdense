@@ -13,6 +13,7 @@
 #include <test.h>
 #include "../include/dense.h"
 #include "difference_unit_tests.h"
+#include "test_layers.h"
 
 /**
  * How far a gradient may be from the finite difference.
@@ -149,7 +150,7 @@ static int check_gradients(struct loss_case *test, const char *function_name) {
 int run_difference_unit_tests(void) {
   static const double draws[OUTPUTS * INPUTS] = {0.1, 0.9, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.15, 0.85, 0.35, 0.65};
   struct unit_test_planned_numbers planned = {.numbers = draws, .count = OUTPUTS * INPUTS, .given_count = 0};
-  struct dense_layer *layer = dense_layer_create(INPUTS, OUTPUTS);
+  struct dense_layer *layer = create_zero_layer(INPUTS, OUTPUTS);
   if (layer == NULL || dense_layer_init(layer, unit_test_next_number, &planned) != 0) {
     dense_layer_destroy(layer);
     (void)unit_test_report("dense_layer_init()", 0, "gives a small layer its weights");  // The group fails anyway.
