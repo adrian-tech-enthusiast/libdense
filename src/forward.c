@@ -4,8 +4,8 @@
  */
 
 #include <stddef.h>
+#include <allocator.h>
 #include "../include/dense.h"
-#include "blocks.h"
 #include "layer.h"
 #include "products.h"
 
@@ -223,15 +223,16 @@ static void add_all_weights(const struct forward_pass *pass) {
  *   1 when it shares none; otherwise 0.
  */
 static int is_output_apart(const struct forward_pass *pass) {
-  size_t in_features = (size_t)pass->layer->in_features;
-  size_t out_features = (size_t)pass->layer->out_features;
-  const struct dense_block blocks[] = {
-    {.values = pass->input, .count = pass->rows * in_features, .is_written = 0},
-    {.values = pass->layer->weights, .count = out_features * in_features, .is_written = 0},
-    {.values = pass->layer->bias, .count = out_features, .is_written = 0},
-    {.values = pass->output, .count = pass->rows * out_features, .is_written = 1},
+  const struct dense_layer *layer = pass->layer;
+  size_t input_size = (size_t)layer->in_features * sizeof(double);
+  size_t output_size = (size_t)layer->out_features * sizeof(double);
+  const struct allocator_block blocks[] = {
+    {.start = pass->input, .size = pass->rows * input_size, .is_written = 0},
+    {.start = layer->weights, .size = dense_layer_weight_count(layer) * sizeof(double), .is_written = 0},
+    {.start = layer->bias, .size = output_size, .is_written = 0},
+    {.start = pass->output, .size = pass->rows * output_size, .is_written = 1},
   };
-  return dense_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
+  return allocator_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
 }
 
 /** {@inheritdoc} */

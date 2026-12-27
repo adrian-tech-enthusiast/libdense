@@ -1,154 +1,103 @@
+/**
+ * @file allocation_unit_tests.c
+ * @brief The tests in which memory is missing.
+ */
+
 #include <stddef.h>
-#include <stdio.h>
 #include <stdlib.h>
+#include <allocator_counter.h>
 #include <test.h>
 #include "../include/dense.h"
 #include "allocation_unit_tests.h"
+#include "test_memory.h"
 
 /**
- * Room for the name of a check: its text, and two numbers of up to 20 digits.
+ * How often a new layer asks for memory: for itself, for its weights and for its bias.
  */
-#define NAME_SIZE 128
+#define REQUEST_COUNT 3
 
 /**
- * How a job can end.
+ * The most rounds of a job, above its number of requests.
  */
-enum job_result {
-  JOB_DONE,
-  JOB_REFUSED,
-  JOB_WRONG
-};
+#define MOST_ROUNDS 5
 
 /**
- * One job that allocates.
- */
-struct allocating_job {
-  /**
-   * What the job is, for the pass or fail line.
-   *
-   * @var const char *name.
-   */
-  const char *name;
-
-  /**
-   * Does the job, and frees everything. JOB_REFUSED says that memory was missing
-   * and that the library reported it as its header says.
-   *
-   * @var enum job_result (*run)(void).
-   */
-  enum job_result (*run)(void);
-
-  /**
-   * How often the job asks for memory.
-   *
-   * @var size_t call_count.
-   */
-  size_t call_count;
-};
-
-/**
- * A generator that always draws the same number.
+ * Create a layer, and look at its weights and its bias.
  *
- * @param void *state
- *   The number, a double.
+ * @param void *context
+ *   Not used.
  *
- * @return double
- *   The number.
- */
-static double draw_constant(void *state) {
-  const double *number = state;
-  return *number;
-}
-
-/**
- * Creates a layer, and looks at the start of its weights and its bias.
- *
- * @return enum job_result
+ * @return enum allocator_job_result
  *   How the job ended.
  */
-static enum job_result create_layer(void) {
+static enum allocator_job_result create_layer(void *context) {
+  (void)context;
   struct dense_layer *layer = dense_layer_create(2, 1);
   if (layer == NULL) {
-    return JOB_REFUSED;
+    return ALLOCATOR_JOB_FAILED;
   }
   const double *weights = dense_layer_weights(layer);
   const double *bias = dense_layer_bias(layer);
-  const double sum = weights[0] + weights[1] + bias[0];
+  int is_zero = weights[0] == 0.0 && weights[1] == 0.0 && bias[0] == 0.0;
   dense_layer_destroy(layer);
-  return (sum == 0.0) ? JOB_DONE : JOB_WRONG;
+  return (is_zero == 1) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
 }
 
 /**
- * Creates a layer, draws its weights, and makes the passes, which need no memory.
+ * Create a layer, draw its weights and run all passes, which need no memory: 0.75 becomes a
+ * weight of 0.25 * sqrt(2), so the output is 3 times as much.
  *
- * @return enum job_result
+ * @param void *context
+ *   Not used.
+ *
+ * @return enum allocator_job_result
  *   How the job ended.
  */
-static enum job_result make_passes(void) {
+static enum allocator_job_result run_passes(void *context) {
+  (void)context;
   struct dense_layer *layer = dense_layer_create(2, 1);
   if (layer == NULL) {
-    return JOB_REFUSED;
+    return ALLOCATOR_JOB_FAILED;
   }
-  const double input[] = {1.0, 2.0};
-  const double d_output[] = {1.0};
-  double output[] = {0.0};
-  double d_input[] = {0.0, 0.0};
-  double d_weight[] = {0.0, 0.0};
-  double d_bias[] = {0.0};
-  double draw = 0.75;
-  int status = dense_layer_init(layer, draw_constant, &draw);
+  static const double draw = 0.75;
+  static const double input[] = {1.0, 2.0};
+  static const double d_output[] = {1.0};
+  struct unit_test_planned_numbers planned = {.numbers = &draw, .count = 1, .given_count = 0};
+  double output[1];
+  double d_input[2];
+  double d_weight[2];
+  double d_bias[1];
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
+  int status = dense_layer_init(layer, unit_test_next_number, &planned);
   status += dense_layer_forward(layer, input, output);
   status += dense_layer_forward_rows(layer, input, output, 1);
-  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
   status += dense_layer_backward(layer, &pass);
   status += dense_layer_backward_rows(layer, &pass, 1);
   dense_layer_destroy(layer);
-  return (status == 0) ? JOB_DONE : JOB_WRONG;
+  return (status == 0 && output[0] > 1.06 && output[0] < 1.07) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
 }
 
 /**
- * Does one job with enough memory, and then with each of its allocations failing:
- * first only that one, and then all from that one on.
+ * Let each request of a job fail in turn.
  *
- * @param const struct allocating_job *job
+ * @param const char *subject
+ *   What the job is.
+ * @param allocator_job job
  *   The job.
- * @param struct allocator_counter *counter
- *   The counter behind the allocator. It has no block now.
  *
  * @return int
- *   The number of failures: 0 or 1.
+ *   How many checks failed.
  */
-static int check_job(const struct allocating_job *job, struct allocator_counter *counter) {
-  const size_t earlier_call_count = allocator_counter_calls(counter);
-  const enum job_result result = job->run();
-  const size_t call_count = allocator_counter_calls(counter) - earlier_call_count;
-  int is_right = (result == JOB_DONE && call_count == job->call_count);
-  for (size_t i = 1; i <= call_count; i++) {
-    allocator_counter_fail_once(counter, i);
-    const enum job_result result_of_one = job->run();
-    allocator_counter_fail_from(counter, i);
-    const enum job_result result_of_all = job->run();
-    allocator_counter_fail_none(counter);
-    const size_t block_count = allocator_counter_blocks(counter);
-    if (result_of_one != JOB_REFUSED || result_of_all != JOB_REFUSED || block_count != 0) {
-      printf("  Allocation %zu fails: results %d and %d, and %zu blocks are left.\n", i, (int)result_of_one, (int)result_of_all, block_count);
-      is_right = 0;
-    }
-  }
-  char name[NAME_SIZE];
-  snprintf(name, sizeof(name), "it asks for memory %zu times (%zu), and reports each failure", job->call_count, call_count);
-  return unit_test_report(job->name, is_right, name);
+static int check_job(const char *subject, allocator_job job) {
+  struct allocator_counter *counter = test_memory_counter();
+  struct allocator_counter_report report = allocator_counter_fail_each(counter, job, NULL, MOST_ROUNDS);
+  int failure_count = unit_test_report(subject, report.failed_count == REQUEST_COUNT, "asks for memory three times");
+  return failure_count + unit_test_report(subject, report.wrong_count == 0, "says when memory is missing, and leaves no block");
 }
 
 /** {@inheritdoc} */
-int run_allocation_unit_tests(struct allocator_counter *counter) {
-  const struct allocating_job jobs[] = {
-    {"dense_layer_create()", create_layer, 3},
-    {"dense_layer_create() and all passes", make_passes, 3}
-  };
-  int failure_count = 0;
-  for (size_t i = 0; i < sizeof(jobs) / sizeof(jobs[0]); i++) {
-    failure_count += check_job(&jobs[i], counter);
-  }
+int run_allocation_unit_tests(void) {
+  int failure_count = check_job("dense_layer_create()", create_layer);
+  failure_count += check_job("dense_layer_create() and all passes", run_passes);
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

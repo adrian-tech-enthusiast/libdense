@@ -6,7 +6,13 @@
 #define LAYER_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include "../include/dense.h"
+
+/**
+ * The largest number of values that an array can have: a size_t holds its size.
+ */
+#define DENSE_MOST_VALUES (SIZE_MAX / sizeof(double))
 
 /**
  * A dense layer.

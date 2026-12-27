@@ -1,0 +1,202 @@
+/**
+ * @file known_answer_unit_tests.c
+ * @brief The tests of both passes with numbers that were calculated by hand.
+ *
+ * The layer has 3 inputs and 2 outputs, W = [[1, 2, 3], [4, 5, 6]] and b = [0.5, -1.5]:
+ *
+ * Formula: y0 =  0.5 + 1 * x0 + 2 * x1 + 3 * x2
+ * Formula: y1 = -1.5 + 4 * x0 + 5 * x1 + 6 * x2
+ */
+
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <test.h>
+#include "../include/dense.h"
+#include "known_answer_unit_tests.h"
+#include "test_layers.h"
+
+/**
+ * How far a result may be from the one that was calculated by hand.
+ */
+#define TOLERANCE 1e-13
+
+/**
+ * The shape of the layer, and the most rows here.
+ */
+#define INPUTS 3
+#define OUTPUTS 2
+#define MOST_ROWS 4
+
+/**
+ * What stands in the place of a gradient before the pass: no gradient here is so large, so a
+ * pass that adds to it is seen.
+ */
+#define OLD_VALUE 99.0
+
+/**
+ * The room for the name of a check.
+ */
+#define NAME_SIZE 80
+
+/**
+ * The parameters of the layer.
+ */
+static const double weights[OUTPUTS * INPUTS] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+static const double bias[OUTPUTS] = {0.5, -1.5};
+
+/**
+ * Four rows of inputs, and their outputs. For the row of zeros, the output is the bias.
+ */
+static const double input[MOST_ROWS * INPUTS] = {1.0, 2.0, 3.0, -1.0, 0.5, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0};
+static const double output[MOST_ROWS * OUTPUTS] = {14.5, 30.5, 6.5, 9.0, 0.5, -1.5, -1.5, -3.5};
+
+/**
+ * Check the output of the rows: each row alone, and all of them in one call.
+ *
+ * @param const struct dense_layer *layer
+ *   The layer.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_forward(const struct dense_layer *layer) {
+  double actual[MOST_ROWS * OUTPUTS];
+  int status = 0;
+  for (size_t t = 0; t < MOST_ROWS; t++) {
+    status += dense_layer_forward(layer, &input[t * INPUTS], &actual[t * OUTPUTS]);
+  }
+  int failure_count = unit_test_report("dense_layer_forward()", status == 0, "takes each row");
+  failure_count += unit_test_array("the output of each row alone", actual, output, MOST_ROWS * OUTPUTS, TOLERANCE);
+  double actual_rows[MOST_ROWS * OUTPUTS];
+  status = dense_layer_forward_rows(layer, input, actual_rows, MOST_ROWS);
+  failure_count += unit_test_report("dense_layer_forward_rows()", status == 0, "takes the four rows");
+  return failure_count + unit_test_array("the output of four rows", actual_rows, output, MOST_ROWS * OUTPUTS, TOLERANCE);
+}
+
+/**
+ * The gradients of a pass, for at most 2 rows.
+ */
+struct gradients {
+
+  /**
+   * The gradient of the input.
+   *
+   * @var double d_input[2 * INPUTS].
+   */
+  double d_input[2 * INPUTS];
+
+  /**
+   * The gradient of the weights.
+   *
+   * @var double d_weight[OUTPUTS * INPUTS].
+   */
+  double d_weight[OUTPUTS * INPUTS];
+
+  /**
+   * The gradient of the bias.
+   *
+   * @var double d_bias[OUTPUTS].
+   */
+  double d_bias[OUTPUTS];
+};
+
+/**
+ * The gradient of the output of the first two rows.
+ */
+static const double d_output[2 * OUTPUTS] = {1.0, 2.0, 0.5, -1.0};
+
+/**
+ * The gradients of the first row alone. That of the bias is d_output. That of the weights is
+ * d_output times the input, 1 * (1, 2, 3) and 2 * (1, 2, 3). That of the input is
+ * (1 * 1 + 4 * 2, 2 * 1 + 5 * 2, 3 * 1 + 6 * 2).
+ */
+static const struct gradients one_row = {.d_input = {9.0, 12.0, 15.0}, .d_weight = {1.0, 2.0, 3.0, 2.0, 4.0, 6.0}, .d_bias = {1.0, 2.0}};
+
+/**
+ * The gradients of both rows. Those of the weights are the sums
+ * 1 * (1, 2, 3) + 0.5 * (-1, 0.5, 2) and 2 * (1, 2, 3) - 1 * (-1, 0.5, 2).
+ */
+static const struct gradients two_rows = {.d_input = {9.0, 12.0, 15.0, -3.5, -4.0, -4.5}, .d_weight = {0.5, 2.25, 4.0, 3.0, 3.5, 4.0}, .d_bias = {1.5, 1.0}};
+
+/**
+ * Write OLD_VALUE to every place of the gradients.
+ *
+ * @param struct gradients *gradients
+ *   The gradients.
+ */
+static void fill_gradients(struct gradients *gradients) {
+  for (size_t i = 0; i < 2 * INPUTS; i++) {
+    gradients->d_input[i] = OLD_VALUE;
+  }
+  for (size_t i = 0; i < OUTPUTS * INPUTS; i++) {
+    gradients->d_weight[i] = OLD_VALUE;
+  }
+  for (size_t i = 0; i < OUTPUTS; i++) {
+    gradients->d_bias[i] = OLD_VALUE;
+  }
+}
+
+/**
+ * Check the gradients of one row or of two rows.
+ *
+ * @param const struct dense_layer *layer
+ *   The layer.
+ * @param int rows
+ *   The number of rows. One row goes to dense_layer_backward().
+ * @param const struct gradients *expected
+ *   The right gradients.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_backward(const struct dense_layer *layer, int rows, const struct gradients *expected) {
+  struct gradients actual;
+  fill_gradients(&actual);
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = actual.d_input, .d_weight = actual.d_weight, .d_bias = actual.d_bias};
+  int status = (rows == 1) ? dense_layer_backward(layer, &pass) : dense_layer_backward_rows(layer, &pass, rows);
+  char name[NAME_SIZE];
+  (void)snprintf(name, sizeof(name), "takes a block of %d", rows);  // The room is enough for each number.
+  int failure_count = unit_test_report("the backward pass", status == 0, name);
+  (void)snprintf(name, sizeof(name), "the gradient of the input, for a block of %d", rows);  // The room is enough for each number.
+  failure_count += unit_test_array(name, actual.d_input, expected->d_input, (size_t)rows * INPUTS, TOLERANCE);
+  (void)snprintf(name, sizeof(name), "the gradient of the weights, for a block of %d", rows);  // The room is enough for each number.
+  failure_count += unit_test_array(name, actual.d_weight, expected->d_weight, OUTPUTS * INPUTS, TOLERANCE);
+  (void)snprintf(name, sizeof(name), "the gradient of the bias, for a block of %d", rows);  // The room is enough for each number.
+  return failure_count + unit_test_array(name, actual.d_bias, expected->d_bias, OUTPUTS, TOLERANCE);
+}
+
+/**
+ * Check the smallest layer, with one input and one output.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_smallest_layer(void) {
+  static const double one_weight = 0.7;
+  static const double no_bias = 0.0;
+  struct dense_layer *layer = create_test_layer(1, 1, &one_weight, &no_bias);
+  if (layer == NULL) {
+    return 1;
+  }
+  static const double one_input = -2.0;
+  double one_output = OLD_VALUE;
+  int status = dense_layer_forward(layer, &one_input, &one_output);
+  dense_layer_destroy(layer);
+  int failure_count = unit_test_report("dense_layer_forward()", status == 0, "takes the smallest layer");
+  return failure_count + unit_test_value("the output of the smallest layer", one_output, -1.4, TOLERANCE);
+}
+
+/** {@inheritdoc} */
+int run_known_answer_unit_tests(void) {
+  struct dense_layer *layer = create_test_layer(INPUTS, OUTPUTS, weights, bias);
+  if (layer == NULL) {
+    return EXIT_FAILURE;
+  }
+  int failure_count = check_forward(layer);
+  failure_count += check_backward(layer, 1, &one_row);
+  failure_count += check_backward(layer, 2, &two_rows);
+  dense_layer_destroy(layer);
+  failure_count += check_smallest_layer();
+  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+}

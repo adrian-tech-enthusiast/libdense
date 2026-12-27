@@ -114,7 +114,7 @@ void dense_layer_destroy(struct dense_layer *layer);
 int dense_layer_init(struct dense_layer *layer, double (*uniform)(void *state), void *state);
 
 /**
- * Forward pass: y = W * x + b.
+ * Do the forward pass for one row: y = W * x + b.
  *
  * Formula: y_j = b_j + sum_i W[j * in_features + i] * x_i
  *
@@ -188,7 +188,7 @@ struct dense_backward_pass {
 };
 
 /**
- * Backward pass: the gradients of y = W * x + b.
+ * Do the backward pass for one row: give the gradients of y = W * x + b.
  *
  * Given the gradient of the loss L with respect to the output, d_output, it writes:
  *
@@ -287,7 +287,7 @@ struct dense_products {
 int dense_add_products(const struct dense_products *products, double *sums, size_t width);
 
 /**
- * Forward pass over the rows: the layer applied to every row of a block.
+ * Do the forward pass for every row of a block.
  *
  * Each row's input vector goes through the layer as in dense_layer_forward(), with the same
  * results:
@@ -315,9 +315,8 @@ int dense_add_products(const struct dense_products *products, double *sums, size
 int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows);
 
 /**
- * Backward pass over the rows: the gradients of a layer applied to every row. Those of the
- * weights and of the bias are the sums over the rows, and each row has its own gradient of
- * the input.
+ * Do the backward pass for every row of a block. The gradients of the weights and of the bias
+ * are the sums over the rows, and each row has its own gradient of the input.
  *
  * Formula: d_bias_j = sum_t d_output[t * out_features + j]
  * Formula: d_weight[j * in_features + i] = sum_t d_output[t * out_features + j] * input[t * in_features + i]

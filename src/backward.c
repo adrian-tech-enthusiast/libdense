@@ -4,8 +4,8 @@
  */
 
 #include <stddef.h>
+#include <allocator.h>
 #include "../include/dense.h"
-#include "blocks.h"
 #include "layer.h"
 #include "products.h"
 
@@ -41,18 +41,20 @@ static int is_pass_complete(const struct dense_backward_pass *pass) {
  *   1 when none does; otherwise 0.
  */
 static int are_gradients_apart(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
-  size_t in_features = (size_t)layer->in_features;
-  size_t out_features = (size_t)layer->out_features;
-  const struct dense_block blocks[] = {
-    {.values = pass->input, .count = rows * in_features, .is_written = 0},
-    {.values = pass->d_output, .count = rows * out_features, .is_written = 0},
-    {.values = layer->weights, .count = out_features * in_features, .is_written = 0},
-    {.values = layer->bias, .count = out_features, .is_written = 0},
-    {.values = pass->d_input, .count = rows * in_features, .is_written = 1},
-    {.values = pass->d_weight, .count = out_features * in_features, .is_written = 1},
-    {.values = pass->d_bias, .count = out_features, .is_written = 1},
+  size_t input_size = (size_t)layer->in_features * sizeof(double);
+  size_t output_size = (size_t)layer->out_features * sizeof(double);
+  size_t weight_size = dense_layer_weight_count(layer) * sizeof(double);
+  // A d_input that was left out is NULL, and shares nothing.
+  const struct allocator_block blocks[] = {
+    {.start = pass->input, .size = rows * input_size, .is_written = 0},
+    {.start = pass->d_output, .size = rows * output_size, .is_written = 0},
+    {.start = layer->weights, .size = weight_size, .is_written = 0},
+    {.start = layer->bias, .size = output_size, .is_written = 0},
+    {.start = pass->d_input, .size = rows * input_size, .is_written = 1},
+    {.start = pass->d_weight, .size = weight_size, .is_written = 1},
+    {.start = pass->d_bias, .size = output_size, .is_written = 1},
   };
-  return dense_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
+  return allocator_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
 }
 
 /**
