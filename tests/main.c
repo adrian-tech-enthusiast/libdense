@@ -15,7 +15,6 @@
 #include "rows_unit_tests.h"
 #include "shared_memory_unit_tests.h"
 #include "special_number_unit_tests.h"
-#include "test_memory.h"
 
 /**
  * Run every group. A group that leaves a block of memory or an open file fails.
@@ -24,7 +23,7 @@
  *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
  */
 int main(void) {
-  struct allocator_counter *counter = test_memory_counter();
+  struct allocator_counter *counter = allocator_counter_of_program();
   if (allocator_counter_install(counter) != 0) {
     (void)unit_test_report("the counter", 0, "stands before malloc()");  // The program ends with a failure anyway.
     return EXIT_FAILURE;
@@ -39,5 +38,5 @@ int main(void) {
     {"arrays that share memory", run_shared_memory_unit_tests},
     {"missing memory", run_allocation_unit_tests},
   };
-  return unit_test_run_groups(groups, sizeof(groups) / sizeof(groups[0]), test_memory_blocks, counter);
+  return unit_test_run_groups(groups, sizeof(groups) / sizeof(groups[0]), allocator_counter_blocks_of_context, counter);
 }

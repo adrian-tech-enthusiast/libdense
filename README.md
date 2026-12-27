@@ -80,7 +80,8 @@ gcc -o my_program my_program.c libdense.a liballocator.a -lm
 
 To build both yourself, clone the repository and run `.github/build.sh install`, which writes to
 `/usr/local`, or to the folder in `PREFIX`. It compiles with `-ffp-contract=off`, so one row and
-many rows give the same bits on every machine. Without this option, the last digits can differ.
+many rows give the same bits with every instruction set of a 64-bit x86 machine. Without this
+option, the last digits can differ.
 
 ## Usage
 
@@ -222,7 +223,7 @@ Each function is described in [`include/dense.h`](include/dense.h).
 
 | Function | What it does |
 |---|---|
-| `struct dense_layer *dense_layer_create(int in_features, int out_features)` | Creates a layer with the given shape, weights and bias zero-filled; NULL when a dimension is below 1, when the weights are larger than a `size_t` can say, or when the memory is missing. |
+| `struct dense_layer* dense_layer_create(int in_features, int out_features)` | Creates a layer with the given shape, weights and bias zero-filled; NULL when a dimension is below 1, when the weights are larger than a `size_t` can say, or when the memory is missing. |
 | `void dense_layer_destroy(struct dense_layer *layer)` | Frees a layer; NULL does nothing. |
 | `int dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *state)` | Draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features)]` from the caller's generator, and sets the bias to 0. It refuses a generator that gives a number outside of `[0, 1)`; all parameters are 0 then. |
 | `int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output)` | The forward pass `y = W x + b` for one row. |
@@ -231,8 +232,8 @@ Each function is described in [`include/dense.h`](include/dense.h).
 | `int dense_layer_backward_rows(const struct dense_layer *layer, const struct dense_backward_pass *pass, int rows)` | The same for `rows` rows: the gradients of the weights and the bias are the sums over the rows. |
 | `int dense_add_products(const struct dense_products *products, double *sums, size_t width)` | Adds the products of some rows with their factors to a row of `width` sums, in the order of the rows. The struct names the rows, the factors, their steps and their count. |
 | `int dense_layer_in_features(const struct dense_layer *layer)`, `int dense_layer_out_features(const struct dense_layer *layer)` | The shape of the layer; 0 for a NULL layer. |
-| `double *dense_layer_weights(const struct dense_layer *layer)` | The `out_features x in_features` row-major weights, to read and to write; NULL for a NULL layer. |
-| `double *dense_layer_bias(const struct dense_layer *layer)` | The `out_features` bias values, to read and to write; NULL for a NULL layer. |
+| `double* dense_layer_weights(const struct dense_layer *layer)` | The `out_features x in_features` row-major weights, to read and to write; NULL for a NULL layer. |
+| `double* dense_layer_bias(const struct dense_layer *layer)` | The `out_features` bias values, to read and to write; NULL for a NULL layer. |
 
 A function that returns an `int` status gives 0 when it did its work. It gives 1 and writes
 nothing when a pointer is NULL where one is needed, when the number of rows is below 1 or so large
