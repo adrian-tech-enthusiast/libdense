@@ -1,6 +1,8 @@
 /**
  * @file layer.h
- * @brief What a layer holds. Only the library itself sees it.
+ * @brief What a layer holds, and what the other files ask about its size.
+ *
+ * Only the library itself sees it.
  */
 #ifndef LAYER_H
 #define LAYER_H

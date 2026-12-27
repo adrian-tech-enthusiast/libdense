@@ -250,6 +250,27 @@ with another array of the call or with the layer. Two functions differ:
 | `input`, `d_output` | what goes in: the input of the forward pass, and the gradient of the loss with respect to the output |
 | `d_input`, `d_weight`, `d_bias` | what comes out: the gradients of the input, the weights and the bias. Only `d_input` may be `NULL`, and is skipped then |
 
+## How it is built
+
+The library has five parts, one file each in `src/`. Each file calls only those above it in this
+table:
+
+| File | Its part |
+|---|---|
+| `layer.c` | the memory of a layer, and the way to its shape, its weights and its bias |
+| `layer_init.c` | the first weights, from the numbers of your generator |
+| `products.c` | sums of products, many side by side: `dense_add_products()`, and the same without its questions for both passes |
+| `forward.c` | the forward pass: the output |
+| `backward.c` | the backward pass: the gradients of the input, the weights and the bias |
+
+This is the way of `dense_layer_forward_rows()`:
+
+1. It asks `layer.c` whether the arrays of so many rows are possible, and liballocator whether the
+   output shares memory with the input or the layer.
+2. For fewer than 4 rows, or fewer than 8 outputs, it calculates one output after the other.
+3. For more, it writes the bias to each row. Then it turns one block of the weights after the other,
+   and `products.c` adds the products of each block to every row.
+
 ## From version 2 to version 3
 
 The compiler reports each use of a name that is gone, and each call with other arguments.

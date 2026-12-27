@@ -3,6 +3,9 @@
  * @brief The fully connected layer of neural networks: its output, and the
  * gradients for training.
  *
+ * A program creates a layer, gives it its first weights, and lets rows of values go through it:
+ * forward for the output, and backward for the gradients. It changes the weights by them itself.
+ *
  * The range of the first weights is formula 1 of Glorot and Bengio. The output
  * and the gradients are formulas 1, 6 and 7 of Rumelhart, Hinton and Williams.
  * Each function names its own.

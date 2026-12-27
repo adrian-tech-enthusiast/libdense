@@ -44,7 +44,7 @@ static enum allocator_job_result create_layer(void *context) {
   }
   int is_zero = weights[0] == 0.0 && weights[1] == 0.0 && bias[0] == 0.0;
   dense_layer_destroy(layer);
-  return (is_zero == 1) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
+  return (is_zero != 0) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
 }
 
 /**

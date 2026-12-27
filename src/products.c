@@ -1,6 +1,9 @@
 /**
  * @file products.c
  * @brief The sums of products that the forward and the backward pass need.
+ *
+ * The passes call dense_internal_add_products(), which asks nothing. dense_add_products() asks
+ * its questions first, for a program that has sums of its own.
  */
 
 #include <limits.h>

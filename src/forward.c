@@ -1,6 +1,10 @@
 /**
  * @file forward.c
  * @brief The forward pass: the output of a layer, for one row of inputs and for many.
+ *
+ * For a few rows, or for a narrow layer, it calculates one output after the other. For more, it
+ * turns the weights block by block, so that products.c can calculate many sums side by side. Both
+ * ways give the same bits.
  */
 
 #include <stddef.h>

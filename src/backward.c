@@ -1,6 +1,9 @@
 /**
  * @file backward.c
  * @brief The backward pass: the gradients of a layer, for one row of inputs and for many.
+ *
+ * The gradients of the weights and of the input are sums of products. write_sums() chooses how
+ * they are calculated, and each way gives the same bits.
  */
 
 #include <stddef.h>

@@ -1,6 +1,6 @@
 /**
  * @file layer.c
- * @brief A layer: its memory, its first weights, and the access to its parameters.
+ * @brief A layer: its memory, and the way to its shape, its weights and its bias.
  */
 
 #include <float.h>

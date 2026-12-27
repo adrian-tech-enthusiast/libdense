@@ -119,7 +119,7 @@ static int check_forward_passes(void) {
     const struct refused_pass *test = &refused_forward_passes[i];
     double output[ARRAY_ROWS * OUTPUTS];
     unit_test_mark_values(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
-    double *place = (test->has_place == 1) ? output : NULL;
+    double *place = (test->has_place != 0) ? output : NULL;
     int status = dense_layer_forward_rows(test->layer, test->input, place, test->rows);
     size_t change_count = unit_test_count_changes(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
     failure_count += unit_test_report("dense_layer_forward_rows() refuses", status == 1 && change_count == 0, test->reason);
@@ -326,12 +326,12 @@ static int check_draw(const struct draw_case *test) {
   struct unit_test_planned_numbers planned = {.numbers = numbers, .count = OUTPUTS * INPUTS, .given_count = 0};
   int status = dense_layer_init(&layer, unit_test_next_number, &planned);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%s a generator that gives %s", (test->is_allowed == 1) ? "takes" : "refuses", test->name);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "%s a generator that gives %s", (test->is_allowed != 0) ? "takes" : "refuses", test->name);  // The room is enough for each name.
   int failure_count = unit_test_report("dense_layer_init()", status == 1 - test->is_allowed, name);
   // After a refused number, all parameters are 0.
   double range = 1.0 / sqrt(INPUTS);
   double expected[OUTPUTS * INPUTS] = {0.0};
-  for (size_t i = 0; test->is_allowed == 1 && i < OUTPUTS * INPUTS; i++) {
+  for (size_t i = 0; test->is_allowed != 0 && i < OUTPUTS * INPUTS; i++) {
     expected[i] = -range + (numbers[i] * 2.0 * range);
   }
   static const double zeros[OUTPUTS] = {0.0};
