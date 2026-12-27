@@ -516,6 +516,21 @@ static int check_products(void) {
 }
 
 /**
+ * Check that a single row can have the largest step: nothing stands one step behind it.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_step_of_one_row(void) {
+  const struct dense_products products = {.factors = &product_factors[1], .factor_step = SIZE_MAX, .rows = product_rows, .row_step = SIZE_MAX, .count = 1};
+  double sums[] = {0.5, 0.25};
+  static const double expected[] = {10.5, 20.25};
+  int status = dense_add_products(&products, sums, 2);
+  int failure_count = unit_test_report("dense_add_products()", status == 0, "takes the largest step for a single row");
+  return failure_count + unit_test_array("the sums of a single row", sums, expected, 2, 0.0);
+}
+
+/**
  * Check the shape that a new layer gives, and how many rows it takes: a size_t can hold the
  * size of the longer ones, those of the input or of the output.
  *
@@ -568,6 +583,7 @@ int run_refusal_unit_tests(void) {
   failure_count += check_skipped_gradient();
   failure_count += check_init();
   failure_count += check_products();
+  failure_count += check_step_of_one_row();
   failure_count += check_shape_of_layer(2, 3, 3);
   failure_count += check_shape_of_layer(5, 4, 5);
   failure_count += check_missing_layer();
