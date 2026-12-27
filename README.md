@@ -36,8 +36,8 @@ What is different:
 - **The first weights:** Glorot and Bengio call formula 1 a commonly used heuristic. The range that
   they propose instead is formula 16, which other libraries call Glorot or Xavier initialization.
   This library has formula 1.
-- **The bias:** in the paper of 1986 it is the weight of an extra input that is always 1. Here it has
-  its own place, with the same results.
+- **The bias:** in the paper of 1986 it is the weight of an extra input that is always 1. Here it
+  has its own place, with the same results.
 - **No activation function:** the paper sends each output through one (formula 2). This layer ends
   before that.
 
@@ -47,7 +47,7 @@ You need a C compiler, such as `gcc` or `clang`. This library comes first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v2.2.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [2.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v2.3.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
 
 ## Installation
 
@@ -78,56 +78,45 @@ To put the library into your program instead, link `libdense.a` from the same re
 
 ### Example
 
-It makes a layer, fills its weights, and runs one row through it:
+It makes a layer, draws its weights, and runs one row through it:
 
 ```c
 #include <dense.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-// The example's uniform source: a small deterministic generator, so the
-// example prints the same numbers on every machine.
-struct example_state {
-  unsigned long long state;
-};
-
-/** Give the next number in [0, 1); the same seed gives the same numbers. */
-static double example_uniform(void *user_state) {
-  struct example_state *state = user_state;
-  state->state = state->state * 6364136223846793005ULL + 1442695040888963407ULL;
-  double mantissa = (double)(state->state >> 11);
-  return mantissa / 9007199254740992.0;
+/**
+ * Give the next number in [0, 1). The same start gives the same numbers on every machine.
+ */
+static double draw_uniform(void *state) {
+  uint64_t *place = state;
+  *place = (*place * 6364136223846793005U) + 1442695040888963407U;
+  uint64_t high_bits = *place >> 11;
+  return (double)high_bits / 9007199254740992.0;
 }
 
 int main(void) {
-  // A layer with two inputs and two outputs.
+  // Two inputs and two outputs.
   struct dense_layer *layer = dense_layer_create(2, 2);
   if (layer == NULL) {
-    fprintf(stderr, "Failed to create the dense layer.\n");
+    fprintf(stderr, "Error: there is no memory for the layer.\n");
     return EXIT_FAILURE;
   }
-
-  // Initialize its weights from the example's generator; the bias starts
-  // at zero.
-  struct example_state state;
-  state.state = 42;
-  if (dense_layer_init(layer, example_uniform, &state) != 0) {
-    fprintf(stderr, "Failed to initialize the dense layer.\n");
+  uint64_t state = 42;
+  const double input[] = {1.0, 2.0};
+  double output[2];
+  if (dense_layer_init(layer, draw_uniform, &state) != 0) {
+    fprintf(stderr, "Error: the generator gave a number outside of [0, 1).\n");
     dense_layer_destroy(layer);
     return EXIT_FAILURE;
   }
-
-  // Run one row through the layer: y = W x + b.
-  const double input[] = {1.0, 2.0};
-  double output[2];
   if (dense_layer_forward(layer, input, output) != 0) {
-    fprintf(stderr, "Failed to run the forward pass.\n");
+    fprintf(stderr, "Error: the layer refused the forward pass.\n");
     dense_layer_destroy(layer);
     return EXIT_FAILURE;
   }
   printf("output: %.6f %.6f\n", output[0], output[1]);
-
-  // The layer is no longer needed.
   dense_layer_destroy(layer);
   return EXIT_SUCCESS;
 }
@@ -137,6 +126,78 @@ It prints:
 
 ```text
 output: -0.680014 0.245556
+```
+
+### Training a layer
+
+The layer learns `y = 2 * x0 - x1 + 0.5` from four rows. For each round, the forward pass gives the
+outputs, and the backward pass the gradients of the loss, which is half of the squared errors. Each
+weight then goes a small step against its gradient. The input is the data, so nobody needs its
+gradient: `d_input` is left out, and the backward pass skips it.
+
+```c
+#include <dense.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+/**
+ * Do one round with four rows.
+ *
+ * @return int
+ *   0 on success; 1 when the layer refuses a pass.
+ */
+static int train_once(struct dense_layer *layer, const double *input, const double *target) {
+  double output[4];
+  double d_output[4];
+  double d_weight[2];
+  double d_bias[1];
+  if (dense_layer_forward_rows(layer, input, output, 4) != 0) {
+    return 1;
+  }
+  for (int i = 0; i < 4; i++) {
+    d_output[i] = output[i] - target[i];
+  }
+  const struct dense_backward_pass pass = {
+    .input = input,
+    .d_output = d_output,
+    .d_weight = d_weight,
+    .d_bias = d_bias,
+  };
+  if (dense_layer_backward_rows(layer, &pass, 4) != 0) {
+    return 1;
+  }
+  double *weights = dense_layer_weights(layer);
+  double *bias = dense_layer_bias(layer);
+  weights[0] -= 0.1 * d_weight[0];
+  weights[1] -= 0.1 * d_weight[1];
+  bias[0] -= 0.1 * d_bias[0];
+  return 0;
+}
+
+int main(void) {
+  const double input[] = {0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0};
+  const double target[] = {0.5, -0.5, 2.5, 1.5};
+  struct dense_layer *layer = dense_layer_create(2, 1);
+  if (layer == NULL) {
+    fprintf(stderr, "Error: there is no memory for the layer.\n");
+    return EXIT_FAILURE;
+  }
+  int status = 0;
+  for (int round = 0; round < 500; round++) {
+    status += train_once(layer, input, target);
+  }
+  const double *weights = dense_layer_weights(layer);
+  const double *bias = dense_layer_bias(layer);
+  printf("y = %.4f * x0 + %.4f * x1 + %.4f\n", weights[0], weights[1], bias[0]);
+  dense_layer_destroy(layer);
+  return (status == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+```
+
+It prints:
+
+```text
+y = 2.0000 * x0 + -1.0000 * x1 + 0.5000
 ```
 
 ### Compiling
@@ -177,6 +238,30 @@ a number of the generator: it sets all parameters to 0.
 |---|---|
 | `input`, `d_output` | what goes in: the input of the forward pass, and the gradient of the loss with respect to the output |
 | `d_input`, `d_weight`, `d_bias` | what comes out: the gradients of the input, the weights and the bias. Only `d_input` may be `NULL`, and is skipped then |
+
+## From version 2 to version 3
+
+The compiler reports each use of a name that is gone, and each call with other arguments.
+
+| Version 2 | Version 3 |
+|---|---|
+| `dense_layer_backward(layer, input, d_output, d_input, d_weight, d_bias)` | `dense_layer_backward(layer, &pass)`, with `struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};` |
+| `dense_layer_backward_rows(layer, input, d_output, d_input, d_weight, d_bias, rows)` | `dense_layer_backward_rows(layer, &pass, rows)`, with the same struct |
+| `layer->in_features`, `layer->out_features` | `dense_layer_in_features(layer)`, `dense_layer_out_features(layer)` |
+| `layer->weights`, `layer->bias` | `dense_layer_weights(layer)`, `dense_layer_bias(layer)` |
+
+These calls compile as before, and answer otherwise:
+
+| Call | Version 2 | Version 3 |
+|---|---|---|
+| a pass, or `dense_add_products()`, that writes an array which shares memory with another one | returned 0, with wrong numbers | returns 1, and writes nothing |
+| `dense_add_products()` with sums that stand between two rows or between two factors | returned 0, with the right sums | returns 1, and writes nothing |
+| `dense_add_products()` with a step of 0 | took the first row or the first factor again and again | returns 1, and writes nothing |
+| `dense_layer_init()` with a generator that gives 1, NaN, or another number outside of `[0, 1)` | wrote what came of it | returns 1, and all parameters are 0 |
+| `dense_layer_backward()` with `NULL` for `d_input` | returned 1 | skips this gradient, as `dense_layer_backward_rows()` does |
+| `dense_layer_backward()` where a gradient was `-0.0` | gave `-0.0` | gives `0.0`. All other results have the same bits |
+
+Version 3 needs liballocator 2.3.0 or later.
 
 ## License
 

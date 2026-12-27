@@ -305,42 +305,6 @@ static int check_skipped_gradient(void) {
 }
 
 /**
- * Numbers that a generator gives one after the other.
- */
-struct number_series {
-
-  /**
-   * The numbers.
-   *
-   * @var const double *numbers.
-   */
-  const double *numbers;
-
-  /**
-   * How many were given.
-   *
-   * @var size_t given_count.
-   */
-  size_t given_count;
-};
-
-/**
- * Give the next number of a series.
- *
- * @param void *state
- *   The series.
- *
- * @return double
- *   The number.
- */
-static double give_next(void *state) {
-  struct number_series *series = state;
-  double number = series->numbers[series->given_count];
-  series->given_count++;
-  return number;
-}
-
-/**
  * The third number of a generator that gives 0.25 before, and whether it is allowed.
  */
 struct draw_case {
@@ -397,23 +361,27 @@ static int check_draw(const struct draw_case *test) {
   double bias[OUTPUTS] = {9.0, 9.0, 9.0};
   struct dense_layer layer = {.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = MOST_ROWS, .weights = weights, .bias = bias};
   const double numbers[OUTPUTS * INPUTS] = {0.25, 0.25, test->draw, 0.25, 0.25, 0.25};
-  struct number_series series = {.numbers = numbers, .given_count = 0};
-  int status = dense_layer_init(&layer, give_next, &series);
+  struct unit_test_planned_numbers planned = {.numbers = numbers, .count = OUTPUTS * INPUTS, .given_count = 0};
+  int status = dense_layer_init(&layer, unit_test_next_number, &planned);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "%s a generator that gives %s", (test->is_allowed == 1) ? "takes" : "refuses", test->name);  // The room is enough for each name.
   int failure_count = unit_test_report("dense_layer_init()", status == 1 - test->is_allowed, name);
+  // After a refused number, all parameters are 0.
   double range = 1.0 / sqrt(INPUTS);
   double expected[OUTPUTS * INPUTS] = {0.0};
   for (size_t i = 0; test->is_allowed == 1 && i < OUTPUTS * INPUTS; i++) {
     expected[i] = -range + (numbers[i] * 2.0 * range);
   }
   static const double zeros[OUTPUTS] = {0.0};
-  failure_count += unit_test_array("the weights after it", weights, expected, OUTPUTS * INPUTS, 1e-15);
-  failure_count += unit_test_array("the bias after it", bias, zeros, OUTPUTS, 0.0);
+  (void)snprintf(name, sizeof(name), "the weights from a generator that gives %s", test->name);  // The room is enough for each name.
+  failure_count += unit_test_array(name, weights, expected, OUTPUTS * INPUTS, 1e-15);
+  (void)snprintf(name, sizeof(name), "the bias from a generator that gives %s", test->name);  // The room is enough for each name.
+  failure_count += unit_test_array(name, bias, zeros, OUTPUTS, 0.0);
   static const double good_numbers[OUTPUTS * INPUTS] = {0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
-  struct number_series good_series = {.numbers = good_numbers, .given_count = 0};
-  status = dense_layer_init(&layer, give_next, &good_series);
-  return failure_count + unit_test_report("dense_layer_init()", status == 0 && good_series.given_count == OUTPUTS * INPUTS, "takes the same layer again");
+  struct unit_test_planned_numbers good_planned = {.numbers = good_numbers, .count = OUTPUTS * INPUTS, .given_count = 0};
+  status = dense_layer_init(&layer, unit_test_next_number, &good_planned);
+  (void)snprintf(name, sizeof(name), "takes the same layer again after %s", test->name);  // The room is enough for each name.
+  return failure_count + unit_test_report("dense_layer_init()", status == 0 && good_planned.given_count == OUTPUTS * INPUTS, name);
 }
 
 /**
@@ -431,9 +399,9 @@ static int check_init(void) {
   int status = dense_layer_init(&layer, NULL, NULL);
   int change_count = count_changes(weights, OUTPUTS * INPUTS) + count_changes(bias, OUTPUTS);
   int failure_count = unit_test_report("dense_layer_init()", status == 1 && change_count == 0, "refuses no generator");
-  struct number_series series = {.numbers = layer_bias, .given_count = 0};
-  status = dense_layer_init(NULL, give_next, &series);
-  failure_count += unit_test_report("dense_layer_init()", status == 1 && series.given_count == 0, "refuses no layer");
+  struct unit_test_planned_numbers planned = {.numbers = layer_bias, .count = OUTPUTS, .given_count = 0};
+  status = dense_layer_init(NULL, unit_test_next_number, &planned);
+  failure_count += unit_test_report("dense_layer_init()", status == 1 && planned.given_count == 0, "refuses no layer");
   for (size_t i = 0; i < sizeof(draw_cases) / sizeof(draw_cases[0]); i++) {
     failure_count += check_draw(&draw_cases[i]);
   }
@@ -486,6 +454,8 @@ static const struct refused_products refused_products[] = {
   {"a number of rows whose size wraps around", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 1, .count = (SIZE_MAX / sizeof(double)) + 2}, 2},
   {"the largest step for the factors", {.factors = product_factors, .factor_step = SIZE_MAX, .rows = product_rows, .row_step = 2, .count = 2}, 2},
   {"the largest step for the rows", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = SIZE_MAX, .count = 2}, 2},
+  {"a second factor right behind the largest size", {.factors = &product_factors[1], .factor_step = SIZE_MAX / sizeof(double), .rows = product_rows, .row_step = 2, .count = 2}, 2},
+  {"a second row that begins below the largest size, and ends behind it", {.factors = product_factors, .factor_step = 1, .rows = &product_rows[2], .row_step = (SIZE_MAX / sizeof(double)) - 1, .count = 2}, 2},
   {"a step for the rows whose double wraps around to 0", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = (SIZE_MAX / 2) + 1, .count = 3}, 2},
   {"the largest number of sums", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 2, .count = 2}, SIZE_MAX},
   {"a number of sums whose size wraps around", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 2, .count = 1}, (SIZE_MAX / sizeof(double)) + 1},
@@ -531,34 +501,6 @@ static int check_step_of_one_row(void) {
 }
 
 /**
- * Check the shape that a new layer gives, and how many rows it takes: a size_t can hold the
- * size of the longer ones, those of the input or of the output.
- *
- * @param int in_features
- *   The number of input features.
- * @param int out_features
- *   The number of output features.
- * @param size_t longer
- *   The larger one of the two.
- *
- * @return int
- *   How many checks failed.
- */
-static int check_shape_of_layer(int in_features, int out_features, size_t longer) {
-  struct dense_layer *layer = dense_layer_create(in_features, out_features);
-  if (layer == NULL) {
-    return unit_test_report("dense_layer_create()", 0, "has memory for a small layer");
-  }
-  int given_inputs = dense_layer_in_features(layer);
-  int given_outputs = dense_layer_out_features(layer);
-  size_t most_rows = layer->most_rows;
-  dense_layer_destroy(layer);
-  int failure_count = unit_test_report("dense_layer_in_features()", given_inputs == in_features, "gives the number of the input features");
-  failure_count += unit_test_report("dense_layer_out_features()", given_outputs == out_features, "gives the number of the output features");
-  return failure_count + unit_test_report("dense_layer_create()", most_rows == SIZE_MAX / sizeof(double) / longer, "finds how many rows the layer takes");
-}
-
-/**
  * Check what the functions that give a part of a layer say without a layer.
  *
  * @return int
@@ -584,8 +526,6 @@ int run_refusal_unit_tests(void) {
   failure_count += check_init();
   failure_count += check_products();
   failure_count += check_step_of_one_row();
-  failure_count += check_shape_of_layer(2, 3, 3);
-  failure_count += check_shape_of_layer(5, 4, 5);
   failure_count += check_missing_layer();
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

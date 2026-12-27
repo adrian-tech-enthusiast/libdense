@@ -9,7 +9,6 @@
 #include <stddef.h>
 #include <allocator.h>
 #include "../include/dense.h"
-#include "blocks.h"
 #include "layer.h"
 
 /**
