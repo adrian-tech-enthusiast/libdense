@@ -76,6 +76,7 @@ static int check_refused_shapes(void) {
     failure_count += unit_test_report("dense_layer_create() refuses", layer == NULL, refused_shapes[i].reason);
     dense_layer_destroy(layer);
   }
+
   // Nothing happens for NULL.
   dense_layer_destroy(NULL);
   return failure_count;
@@ -107,13 +108,13 @@ static int check_new_layer(int in_features, int out_features, size_t longer) {
   const double *weights = dense_layer_weights(layer);
   const double *bias = dense_layer_bias(layer);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "a new layer with %d inputs and %d outputs", in_features, out_features);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "a new layer with %d inputs and %d outputs", in_features, out_features); // The room is enough for each number.
   int failure_count = unit_test_report(name, given_inputs == in_features, "gives the number of its inputs");
   failure_count += unit_test_report(name, given_outputs == out_features, "gives the number of its outputs");
   failure_count += unit_test_report(name, layer->most_rows == SIZE_MAX / sizeof(double) / longer, "knows how many rows it takes");
-  (void)snprintf(name, sizeof(name), "the weights of %d inputs and %d outputs", in_features, out_features);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "the weights of %d inputs and %d outputs", in_features, out_features); // The room is enough for each number.
   failure_count += unit_test_array(name, weights, zeros, weight_count, 0.0);
-  (void)snprintf(name, sizeof(name), "the bias of %d inputs and %d outputs", in_features, out_features);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "the bias of %d inputs and %d outputs", in_features, out_features); // The room is enough for each number.
   failure_count += unit_test_array(name, bias, zeros, (size_t)out_features, 0.0);
   dense_layer_destroy(layer);
   return failure_count;
@@ -149,10 +150,10 @@ static int check_first_weights(int in_features, double bound) {
   const double *weights = dense_layer_weights(layer);
   const double *bias = dense_layer_bias(layer);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "the first weights of %d inputs and %d outputs", in_features, out_features);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "the first weights of %d inputs and %d outputs", in_features, out_features); // The room is enough for each number.
   int failure_count = unit_test_report(name, status == 0 && planned.given_count == 4, "take one number each");
   failure_count += unit_test_array(name, weights, expected, 4, TOLERANCE);
-  (void)snprintf(name, sizeof(name), "the bias beside the first weights of %d inputs", in_features);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "the bias beside the first weights of %d inputs", in_features); // The room is enough for each number.
   failure_count += unit_test_array(name, bias, zeros, (size_t)out_features, 0.0);
   dense_layer_destroy(layer);
   return failure_count;
@@ -179,6 +180,7 @@ static int check_same_numbers(void) {
     first_weights[i] = weights[i];
     weights[i] = 7.0;
   }
+
   // The six numbers begin again.
   status += dense_layer_init(layer, unit_test_next_number, &planned);
   int failure_count = unit_test_report("dense_layer_init()", status == 0, "can be called again");
@@ -225,6 +227,7 @@ int run_layer_unit_tests(void) {
   failure_count += check_new_layer(5, 4, 5);
   double bound = 1.0 / sqrt(2.0);
   failure_count += check_first_weights(2, bound);
+
   // The outputs would give a range up to 1.
   failure_count += check_first_weights(4, 0.5);
   failure_count += check_same_numbers();

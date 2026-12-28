@@ -108,7 +108,7 @@ static int count_others(const double *values, size_t count, double expected) {
   int other_count = 0;
   for (size_t i = 0; i < count; i++) {
     int is_same = unit_test_is_same_number(values[i], expected);
-    other_count += is_same == 0;
+    other_count += (is_same == 0);
   }
   return other_count;
 }
@@ -134,7 +134,7 @@ static int check_forward(const struct special_case *test, const struct dense_lay
   int status = dense_layer_forward_rows(layer, input, output, rows);
   int other_count = count_others(output, output_count, test->expected);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%s, %d outputs, %d rows", test->name, layer->out_features, rows);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "%s, %d outputs, %d rows", test->name, layer->out_features, rows); // The room is enough for each name.
   return unit_test_report("the forward pass with", status == 0 && other_count == 0, name);
 }
 
@@ -166,6 +166,7 @@ static int check_backward(const struct special_case *test, const struct dense_la
   size_t out_features = (size_t)layer->out_features;
   int other_count = count_others(d_input, (size_t)rows * in_features, test->expected);
   other_count += count_others(d_weight, out_features * in_features, test->expected);
+
   // The sums of the bias have no factor: they are the values themselves.
   double bias_sum = 0.0;
   for (int t = 0; t < rows; t++) {
@@ -173,7 +174,7 @@ static int check_backward(const struct special_case *test, const struct dense_la
   }
   other_count += count_others(d_bias, out_features, bias_sum);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%s, %d outputs, %d rows", test->name, layer->out_features, rows);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "%s, %d outputs, %d rows", test->name, layer->out_features, rows); // The room is enough for each name.
   return unit_test_report("the backward pass with", status == 0 && other_count == 0, name);
 }
 

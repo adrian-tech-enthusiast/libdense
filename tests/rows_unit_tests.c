@@ -237,7 +237,7 @@ static int compare_results(const struct dense_layer *layer, int rows, const stru
     return 0;
   }
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%d inputs, %d outputs, %d rows; the output, d_input, d_weight, d_bias: %d%d%d%d", layer->in_features, layer->out_features, rows, is_output_same, is_d_input_same, is_d_weight_same, is_d_bias_same);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "%d inputs, %d outputs, %d rows; the output, d_input, d_weight, d_bias: %d%d%d%d", layer->in_features, layer->out_features, rows, is_output_same, is_d_input_same, is_d_weight_same, is_d_bias_same); // The room is enough for each number.
   return unit_test_report("the bits of the plain loops for", 0, name);
 }
 
@@ -262,6 +262,7 @@ static int check_shape(int inputs, int outputs, int rows) {
   if (layer == NULL) {
     return 1;
   }
+
   // Each shape has values of its own.
   uint64_t seed = ((uint64_t)inputs * 1000000U) + ((uint64_t)outputs * 1000U) + (uint64_t)rows;
   struct prng *prng = prng_create(seed);
@@ -309,7 +310,7 @@ static int check_shapes(void) {
     }
   }
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%d shapes give the same bits as plain loops", shape_count);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "%d shapes give the same bits as plain loops", shape_count); // The room is enough for each number.
   return failure_count + unit_test_report("the functions for several rows", failure_count == 0, name);
 }
 
@@ -359,6 +360,7 @@ static int compare_single_row(int inputs, double d_output) {
   for (int i = 0; i < inputs; i++) {
     layer->weights[i] = numbers[(size_t)i % (sizeof(numbers) / sizeof(numbers[0]))];
   }
+
   // The weights are the input too, so that both gradients have the same products.
   const struct dense_backward_pass pass = {.input = layer->weights, .d_output = &d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
   const struct dense_products products = {.factors = &d_output, .factor_step = 1, .rows = layer->weights, .row_step = (size_t)inputs, .count = 1};
@@ -434,7 +436,7 @@ static int check_sums(size_t count, size_t width) {
     return 0;
   }
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%zu sums over %zu rows, with the status %d", width, count, status);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "%zu sums over %zu rows, with the status %d", width, count, status); // The room is enough for each number.
   return unit_test_report("dense_add_products() with", 0, name);
 }
 

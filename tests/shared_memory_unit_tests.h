@@ -2,6 +2,7 @@
  * @file shared_memory_unit_tests.h
  * @brief The tests of calls whose arrays share memory.
  */
+
 #ifndef SHARED_MEMORY_UNIT_TESTS_H
 #define SHARED_MEMORY_UNIT_TESTS_H
 

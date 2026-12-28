@@ -2,6 +2,7 @@
  * @file known_answer_unit_tests.h
  * @brief The tests of both passes with numbers that were calculated by hand.
  */
+
 #ifndef KNOWN_ANSWER_UNIT_TESTS_H
 #define KNOWN_ANSWER_UNIT_TESTS_H
 

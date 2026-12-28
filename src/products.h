@@ -5,6 +5,7 @@
  *
  * These functions belong to the library alone: the caller has checked the pointers.
  */
+
 #ifndef PRODUCTS_H
 #define PRODUCTS_H
 

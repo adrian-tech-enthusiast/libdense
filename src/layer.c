@@ -44,6 +44,7 @@ static int is_shape_allowed(int in_features, int out_features) {
   if (in_features <= 0 || out_features <= 0) {
     return 0;
   }
+
   // It divides, because with a size_t of 32 bits the product could wrap around.
   return (size_t)in_features <= DENSE_MOST_VALUES / (size_t)out_features;
 }
@@ -62,6 +63,7 @@ struct dense_layer* dense_layer_create(int in_features, int out_features) {
   size_t longest_row = num_larger_size((size_t)in_features, (size_t)out_features);
   layer->most_rows = DENSE_MOST_VALUES / longest_row;
   size_t weight_count = dense_internal_weight_count(layer);
+
   // The parameters are 0, so a layer that nobody initialized computes nothing by accident.
   layer->weights = allocator_allocate_zeroed(weight_count, sizeof(double));
   layer->bias = allocator_allocate_zeroed((size_t)out_features, sizeof(double));

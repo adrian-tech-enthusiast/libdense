@@ -156,13 +156,13 @@ static int check_backward(const struct dense_layer *layer, int rows, const struc
   const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = actual.d_input, .d_weight = actual.d_weight, .d_bias = actual.d_bias};
   int status = (rows == 1) ? dense_layer_backward(layer, &pass) : dense_layer_backward_rows(layer, &pass, rows);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "takes a block of %d", rows);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "takes a block of %d", rows); // The room is enough for each number.
   int failure_count = unit_test_report("the backward pass", status == 0, name);
-  (void)snprintf(name, sizeof(name), "the gradient of the input, for a block of %d", rows);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "the gradient of the input, for a block of %d", rows); // The room is enough for each number.
   failure_count += unit_test_array(name, actual.d_input, expected->d_input, (size_t)rows * INPUTS, TOLERANCE);
-  (void)snprintf(name, sizeof(name), "the gradient of the weights, for a block of %d", rows);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "the gradient of the weights, for a block of %d", rows); // The room is enough for each number.
   failure_count += unit_test_array(name, actual.d_weight, expected->d_weight, OUTPUTS * INPUTS, TOLERANCE);
-  (void)snprintf(name, sizeof(name), "the gradient of the bias, for a block of %d", rows);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "the gradient of the bias, for a block of %d", rows); // The room is enough for each number.
   return failure_count + unit_test_array(name, actual.d_bias, expected->d_bias, OUTPUTS, TOLERANCE);
 }
 

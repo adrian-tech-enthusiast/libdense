@@ -48,6 +48,7 @@ static int are_gradients_apart(const struct dense_layer *layer, const struct den
   size_t input_size = (size_t)layer->in_features * sizeof(double);
   size_t output_size = (size_t)layer->out_features * sizeof(double);
   size_t weight_size = dense_internal_weight_count(layer) * sizeof(double);
+
   // A d_input that was left out is NULL, and shares nothing.
   const struct allocator_block blocks[] = {
     {.start = pass->input, .size = rows * input_size, .is_written = 0},
