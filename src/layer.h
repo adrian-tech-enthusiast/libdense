@@ -4,6 +4,7 @@
  *
  * Only the library itself sees it.
  */
+
 #ifndef LAYER_H
 #define LAYER_H
 

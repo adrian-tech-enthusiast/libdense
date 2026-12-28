@@ -2,6 +2,7 @@
  * @file rows_unit_tests.h
  * @brief The tests that compare the functions for several rows with plain loops, bit for bit.
  */
+
 #ifndef ROWS_UNIT_TESTS_H
 #define ROWS_UNIT_TESTS_H
 

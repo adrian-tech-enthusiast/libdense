@@ -15,7 +15,7 @@ struct dense_layer* create_zero_layer(int in_features, int out_features) {
   const double *bias = dense_layer_bias(layer);
   if (weights == NULL || bias == NULL) {
     dense_layer_destroy(layer);
-    (void)unit_test_report("dense_layer_create()", 0, "gives a small layer with weights and a bias");  // The caller counts it: it gets no layer.
+    (void)unit_test_report("dense_layer_create()", 0, "gives a small layer with weights and a bias"); // The caller counts it: it gets no layer.
     return NULL;
   }
   return layer;

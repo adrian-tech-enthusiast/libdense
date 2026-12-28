@@ -2,6 +2,7 @@
  * @file difference_unit_tests.h
  * @brief The tests that compare the gradients with finite differences.
  */
+
 #ifndef DIFFERENCE_UNIT_TESTS_H
 #define DIFFERENCE_UNIT_TESTS_H
 

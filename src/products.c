@@ -115,6 +115,7 @@ static inline void add_row(const struct dense_products *products, double *sums, 
  */
 static inline void add_block(const struct dense_products *products, size_t first_column, double *sums, size_t width) {
   double block[SUMS_PER_BLOCK];
+
   // A loop, and not num_copy(), which calls memmove(): that takes as long as all the sums
   // of a few rows.
   for (size_t i = 0; i < width; i++) {
@@ -125,6 +126,7 @@ static inline void add_block(const struct dense_products *products, size_t first
     const struct dense_products pass = find_part(products, r, first_column);
     add_pass(&pass, block, width);
   }
+
   // The rows that are left, fewer than a pass.
   for (size_t r = pass_rows; r < products->count; r++) {
     const struct dense_products rest = find_part(products, r, first_column);

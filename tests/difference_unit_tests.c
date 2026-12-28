@@ -160,7 +160,7 @@ static int check_gradients(struct loss_case *test, const char *function_name) {
     double slopes[MOST_VALUES] = {0.0};
     int slope_status = unit_test_measure_slopes(checks[i].values, checks[i].count, STEP, calculate_loss, test, slopes);
     char name[NAME_SIZE];
-    (void)snprintf(name, sizeof(name), "%s, the gradient of the %s", function_name, checks[i].name);  // The room is enough for each name.
+    (void)snprintf(name, sizeof(name), "%s, the gradient of the %s", function_name, checks[i].name); // The room is enough for each name.
     failure_count += unit_test_report(name, slope_status == 0, "the loss has a slope for each number");
     failure_count += unit_test_array(name, checks[i].gradient, slopes, checks[i].count, TOLERANCE);
   }
@@ -174,7 +174,7 @@ int run_difference_unit_tests(void) {
   struct dense_layer *layer = create_zero_layer(INPUTS, OUTPUTS);
   if (layer == NULL || dense_layer_init(layer, unit_test_next_number, &planned) != 0) {
     dense_layer_destroy(layer);
-    (void)unit_test_report("dense_layer_init()", 0, "gives a small layer its weights");  // The group fails anyway.
+    (void)unit_test_report("dense_layer_init()", 0, "gives a small layer its weights"); // The group fails anyway.
     return EXIT_FAILURE;
   }
   struct loss_case test = {.layer = layer, .input = {0.5, -1.5, 2.0, 0.25, 1.0, 0.5, -0.75, 0.3, -0.25, 0.1, 0.8, -1.2}, .rows = 1};

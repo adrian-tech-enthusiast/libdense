@@ -239,7 +239,7 @@ static int check_backward_rows(void) {
     int status = dense_layer_backward_rows(&small_layer, &pass, refused_rows[i]);
     size_t change_count = unit_test_count_changes(places.d_bias, OUTPUTS, sizeof(double));
     char reason[NAME_SIZE];
-    (void)snprintf(reason, sizeof(reason), "%d rows", refused_rows[i]);  // The room is enough for each number.
+    (void)snprintf(reason, sizeof(reason), "%d rows", refused_rows[i]); // The room is enough for each number.
     failure_count += unit_test_report("dense_layer_backward_rows() refuses", status == 1 && change_count == 0, reason);
   }
   int status = dense_layer_backward_rows(&small_layer, &pass, MOST_ROWS);
@@ -326,8 +326,9 @@ static int check_draw(const struct draw_case *test) {
   struct unit_test_planned_numbers planned = {.numbers = numbers, .count = OUTPUTS * INPUTS, .given_count = 0};
   int status = dense_layer_init(&layer, unit_test_next_number, &planned);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%s a generator that gives %s", (test->is_allowed != 0) ? "takes" : "refuses", test->name);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "%s a generator that gives %s", (test->is_allowed != 0) ? "takes" : "refuses", test->name); // The room is enough for each name.
   int failure_count = unit_test_report("dense_layer_init()", status == 1 - test->is_allowed, name);
+
   // After a refused number, all parameters are 0.
   double range = 1.0 / sqrt(INPUTS);
   double expected[OUTPUTS * INPUTS] = {0.0};
@@ -335,14 +336,14 @@ static int check_draw(const struct draw_case *test) {
     expected[i] = -range + (numbers[i] * 2.0 * range);
   }
   static const double zeros[OUTPUTS] = {0.0};
-  (void)snprintf(name, sizeof(name), "the weights from a generator that gives %s", test->name);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "the weights from a generator that gives %s", test->name); // The room is enough for each name.
   failure_count += unit_test_array(name, weights, expected, OUTPUTS * INPUTS, 1e-15);
-  (void)snprintf(name, sizeof(name), "the bias from a generator that gives %s", test->name);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "the bias from a generator that gives %s", test->name); // The room is enough for each name.
   failure_count += unit_test_array(name, bias, zeros, OUTPUTS, 0.0);
   static const double good_numbers[OUTPUTS * INPUTS] = {0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
   struct unit_test_planned_numbers good_planned = {.numbers = good_numbers, .count = OUTPUTS * INPUTS, .given_count = 0};
   status = dense_layer_init(&layer, unit_test_next_number, &good_planned);
-  (void)snprintf(name, sizeof(name), "takes the same layer again after %s", test->name);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "takes the same layer again after %s", test->name); // The room is enough for each name.
   return failure_count + unit_test_report("dense_layer_init()", status == 0 && good_planned.given_count == OUTPUTS * INPUTS, name);
 }
 
