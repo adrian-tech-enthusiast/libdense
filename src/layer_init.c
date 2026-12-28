@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <num.h>
 #include "../include/dense.h"
 #include "layer.h"
 
@@ -28,9 +29,7 @@ static int draw_weights(struct dense_layer *layer, dense_uniform_function unifor
   size_t weight_count = dense_internal_weight_count(layer);
   for (size_t i = 0; i < weight_count; i++) {
     double draw = uniform(state);
-    // It asks what is right, so NaN is refused too.
-    int is_draw_allowed = draw >= 0.0 && draw < 1.0;
-    if (is_draw_allowed == 0) {
+    if (!num_is_probability_below_one(draw)) {
       return 1;
     }
     layer->weights[i] = -bound + draw * 2.0 * bound;
@@ -38,31 +37,17 @@ static int draw_weights(struct dense_layer *layer, dense_uniform_function unifor
   return 0;
 }
 
-/**
- * Set some values to 0.
- *
- * @param double *values
- *   The values.
- * @param size_t count
- *   The number of values.
- */
-static void set_to_zero(double *values, size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    values[i] = 0.0;
-  }
-}
-
 /** {@inheritdoc} */
 int dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *state) {
   if (layer == NULL || uniform == NULL) {
     return 1;
   }
-  set_to_zero(layer->bias, (size_t)layer->out_features);
+  num_fill(0.0, layer->bias, (size_t)layer->out_features);
   int status = draw_weights(layer, uniform, state);
   if (status != 0) {
     // No layer is left with a part of its weights drawn.
     size_t weight_count = dense_internal_weight_count(layer);
-    set_to_zero(layer->weights, weight_count);
+    num_fill(0.0, layer->weights, weight_count);
   }
   return status;
 }

@@ -9,6 +9,7 @@
 #include <limits.h>
 #include <stddef.h>
 #include <allocator.h>
+#include <num.h>
 #include "../include/dense.h"
 #include "layer.h"
 #include "products.h"
@@ -95,11 +96,7 @@ static inline void add_pass(const struct dense_products *products, double *sums,
  *   The number of sums.
  */
 static inline void add_row(const struct dense_products *products, double *sums, size_t width) {
-  double factor = products->factors[0];
-  const double *row = products->rows;
-  for (size_t i = 0; i < width; i++) {
-    sums[i] = sums[i] + (factor * row[i]);
-  }
+  num_add_multiple(products->factors[0], products->rows, sums, width);
 }
 
 /**
@@ -118,6 +115,8 @@ static inline void add_row(const struct dense_products *products, double *sums, 
  */
 static inline void add_block(const struct dense_products *products, size_t first_column, double *sums, size_t width) {
   double block[SUMS_PER_BLOCK];
+  // A loop, and not num_copy(), which calls memmove(): that takes as long as all the sums
+  // of a few rows.
   for (size_t i = 0; i < width; i++) {
     block[i] = sums[i];
   }

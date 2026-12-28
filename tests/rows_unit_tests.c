@@ -33,7 +33,7 @@
 /**
  * The room for the name of a check.
  */
-#define NAME_SIZE 120
+#define NAME_SIZE 140
 
 /**
  * What the sums' neighbours hold, so that a write beside the sums is seen.
@@ -212,28 +212,6 @@ static void expect_input_gradient(const struct dense_layer *layer, const double 
 }
 
 /**
- * Tell whether two results have the same bits.
- *
- * @param const double *actual
- *   The library's values.
- * @param const double *expected
- *   The values of the plain loops.
- * @param size_t count
- *   The number of values.
- *
- * @return int
- *   1 when they do; otherwise 0.
- */
-static int have_same_bits(const double *actual, const double *expected, size_t count) {
-  for (size_t i = 0; i < count; i++) {
-    if (!unit_test_is_same_number(actual[i], expected[i])) {
-      return 0;
-    }
-  }
-  return 1;
-}
-
-/**
  * Compare all results of one shape with the plain loops.
  *
  * @param const struct dense_layer *layer
@@ -251,10 +229,10 @@ static int have_same_bits(const double *actual, const double *expected, size_t c
 static int compare_results(const struct dense_layer *layer, int rows, const struct rows_results *actual, const struct rows_results *expected) {
   size_t inputs = (size_t)layer->in_features;
   size_t outputs = (size_t)layer->out_features;
-  int is_output_same = have_same_bits(actual->output, expected->output, (size_t)rows * outputs);
-  int is_d_input_same = have_same_bits(actual->d_input, expected->d_input, (size_t)rows * inputs);
-  int is_d_weight_same = have_same_bits(actual->d_weight, expected->d_weight, outputs * inputs);
-  int is_d_bias_same = have_same_bits(actual->d_bias, expected->d_bias, outputs);
+  int is_output_same = unit_test_are_same_numbers(actual->output, expected->output, (size_t)rows * outputs);
+  int is_d_input_same = unit_test_are_same_numbers(actual->d_input, expected->d_input, (size_t)rows * inputs);
+  int is_d_weight_same = unit_test_are_same_numbers(actual->d_weight, expected->d_weight, outputs * inputs);
+  int is_d_bias_same = unit_test_are_same_numbers(actual->d_bias, expected->d_bias, outputs);
   if (is_output_same + is_d_input_same + is_d_weight_same + is_d_bias_same == 4) {
     return 0;
   }
@@ -386,8 +364,8 @@ static int compare_single_row(int inputs, double d_output) {
   const struct dense_products products = {.factors = &d_output, .factor_step = 1, .rows = layer->weights, .row_step = (size_t)inputs, .count = 1};
   int status = dense_layer_backward_rows(layer, &pass, 1);
   status += dense_add_products(&products, expected, (size_t)inputs);
-  int is_d_input_same = have_same_bits(d_input, expected, (size_t)inputs);
-  int is_d_weight_same = have_same_bits(d_weight, expected, (size_t)inputs);
+  int is_d_input_same = unit_test_are_same_numbers(d_input, expected, (size_t)inputs);
+  int is_d_weight_same = unit_test_are_same_numbers(d_weight, expected, (size_t)inputs);
   dense_layer_destroy(layer);
   return (status == 0 && is_d_input_same != 0 && is_d_weight_same != 0) ? 0 : 1;
 }
@@ -452,7 +430,7 @@ static int check_sums(size_t count, size_t width) {
   }
   const struct dense_products products = {.factors = factors, .factor_step = 3, .rows = rows, .row_step = ROW_STEP, .count = count};
   int status = dense_add_products(&products, sums, width);
-  if (status == 0 && have_same_bits(sums, expected, MAX_OUTPUTS + 1)) {
+  if (status == 0 && unit_test_are_same_numbers(sums, expected, MAX_OUTPUTS + 1)) {
     return 0;
   }
   char name[NAME_SIZE];
