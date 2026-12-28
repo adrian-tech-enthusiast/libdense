@@ -36,7 +36,7 @@
 #define NAME_SIZE 140
 
 /**
- * What the sums' neighbours hold, so that a write beside the sums is seen.
+ * What the sums' neighbors hold, so that a write beside the sums is seen.
  */
 #define UNTOUCHED 12345.0
 
