@@ -61,12 +61,12 @@ uses libdense doesn't need it:
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdense/releases). These commands
-install version 3.1.0:
+install version 3.1.1:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v3.1.0
+   VERSION=v3.1.1
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libdense/releases/download/$VERSION/libdense.so -o /usr/local/lib/libdense.so
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libdense/$VERSION/include/dense.h -o /usr/local/include/dense.h
    ```
@@ -85,7 +85,7 @@ To put the library into your program instead, link `libdense.a` from the same re
 gcc -o my_program my_program.c libdense.a liballocator.a -lm
 ```
 
-To build both yourself, clone the repository, run `.github/build.sh`, and then
+To build the library yourself, clone the repository, run `.github/build.sh`, and then
 `sudo .github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`. It
 compiles with `-ffp-contract=off`, so one row and many rows give the same bits with every
 instruction set of a 64-bit x86 machine. Without this option, the last digits can differ.
@@ -306,7 +306,7 @@ For 8 inputs and 8 outputs, the forward pass takes 39 ns in place of 27, and the
 in place of 51. From 16 inputs and outputs on, the backward pass is faster than before. Give many
 rows to one call of `dense_layer_forward_rows()` or `dense_layer_backward_rows()`.
 
-Version 3 needs liballocator 3.0.0 or later.
+Version 3 needs liballocator 3.1.0 or later.
 
 ## Contributing
 
