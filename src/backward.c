@@ -8,6 +8,7 @@
 
 #include <stddef.h>
 #include <allocator.h>
+#include <num.h>
 #include "../include/dense.h"
 #include "layer.h"
 #include "products.h"
@@ -123,9 +124,7 @@ static inline void write_sums(const struct dense_products *products, double *sum
     }
     return;
   }
-  for (size_t i = 0; i < width; i++) {
-    sums[i] = 0.0;
-  }
+  num_fill(0.0, sums, width);
   dense_internal_add_products(products, sums, width);
 }
 
@@ -168,14 +167,9 @@ static void write_weight_gradient(const struct dense_layer *layer, const struct 
  */
 static void write_bias_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
   size_t out_features = (size_t)layer->out_features;
-  for (size_t j = 0; j < out_features; j++) {
-    pass->d_bias[j] = 0.0;
-  }
+  num_fill(0.0, pass->d_bias, out_features);
   for (size_t t = 0; t < rows; t++) {
-    const double *row = &pass->d_output[t * out_features];
-    for (size_t j = 0; j < out_features; j++) {
-      pass->d_bias[j] = pass->d_bias[j] + row[j];
-    }
+    num_add(pass->d_bias, &pass->d_output[t * out_features], pass->d_bias, out_features);
   }
 }
 

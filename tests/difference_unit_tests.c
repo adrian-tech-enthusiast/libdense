@@ -9,6 +9,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <test.h>
 #include "../include/dense.h"
@@ -16,15 +17,14 @@
 #include "test_layers.h"
 
 /**
- * How far a gradient may be from the finite difference.
+ * How far a gradient may be from the slope that is measured.
  */
-#define TOLERANCE 1e-6
+#define TOLERANCE 1e-9
 
 /**
- * How far a number is moved to each side: so little that the loss is nearly a line there, and
- * so much that the rounding of the loss is far below the tolerance.
+ * How far a number is moved to measure a slope: a good step for numbers around 1.
  */
-#define STEP 1e-6
+#define STEP 1e-4
 
 /**
  * The shape of the layer, and the most rows.
@@ -32,6 +32,16 @@
 #define INPUTS 4
 #define OUTPUTS 3
 #define MOST_ROWS 3
+
+/**
+ * The most numbers that one gradient is of: those of the input.
+ */
+#define MOST_VALUES (MOST_ROWS * INPUTS)
+
+/**
+ * Room for the name of a check.
+ */
+#define NAME_SIZE 80
 
 /**
  * A layer, and the input of some rows.
@@ -63,13 +73,14 @@ struct loss_case {
 /**
  * Calculate the loss: the sum of the outputs of all rows.
  *
- * @param const struct loss_case *test
- *   The layer and the input.
+ * @param void *context
+ *   The struct loss_case: the layer and the input.
  *
  * @return double
  *   The loss; NaN when the forward pass fails, so that each check with it fails too.
  */
-static double calculate_loss(const struct loss_case *test) {
+static double calculate_loss(void *context) {
+  const struct loss_case *test = context;
   double output[MOST_ROWS * OUTPUTS];
   int status = dense_layer_forward_rows(test->layer, test->input, output, test->rows);
   if (status != 0) {
@@ -83,37 +94,38 @@ static double calculate_loss(const struct loss_case *test) {
 }
 
 /**
- * Compare a gradient with the finite differences.
- *
- * @param const struct loss_case *test
- *   The layer and the input.
- * @param double *values
- *   The numbers that the gradient is of: a part of the layer or of the input. Each one is moved
- *   and put back.
- * @param const double *gradient
- *   The gradient.
- * @param size_t count
- *   How many values there are.
- *
- * @return int
- *   How many are wrong.
+ * A gradient, and what it is of.
  */
-static int count_wrong_slopes(const struct loss_case *test, double *values, const double *gradient, size_t count) {
-  int wrong_count = 0;
-  for (size_t i = 0; i < count; i++) {
-    double original = values[i];
-    values[i] = original + STEP;
-    double loss_above = calculate_loss(test);
-    values[i] = original - STEP;
-    double loss_below = calculate_loss(test);
-    values[i] = original;
-    double slope = (loss_above - loss_below) / (2.0 * STEP);
-    double difference = fabs(gradient[i] - slope);
-    // NaN is no small difference.
-    wrong_count += (difference <= TOLERANCE) ? 0 : 1;
-  }
-  return wrong_count;
-}
+struct gradient_check {
+
+  /**
+   * What the gradient is of.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+
+  /**
+   * The numbers that it is of. Each one is moved and put back.
+   *
+   * @var double *values.
+   */
+  double *values;
+
+  /**
+   * The gradient.
+   *
+   * @var const double *gradient.
+   */
+  const double *gradient;
+
+  /**
+   * How many numbers there are, at most MOST_VALUES.
+   *
+   * @var size_t count.
+   */
+  size_t count;
+};
 
 /**
  * Check the three gradients of some rows.
@@ -138,12 +150,21 @@ static int check_gradients(struct loss_case *test, const char *function_name) {
   }
   double *weights = dense_layer_weights(test->layer);
   double *bias = dense_layer_bias(test->layer);
-  int wrong_count = count_wrong_slopes(test, test->input, d_input, (size_t)test->rows * INPUTS);
-  int failure_count = unit_test_report(function_name, wrong_count == 0, "gives the slope of the loss for each input");
-  wrong_count = count_wrong_slopes(test, weights, d_weight, OUTPUTS * INPUTS);
-  failure_count += unit_test_report(function_name, wrong_count == 0, "gives the slope of the loss for each weight");
-  wrong_count = count_wrong_slopes(test, bias, d_bias, OUTPUTS);
-  return failure_count + unit_test_report(function_name, wrong_count == 0, "gives the slope of the loss for each bias");
+  const struct gradient_check checks[] = {
+    {"input", test->input, d_input, (size_t)test->rows * INPUTS},
+    {"weights", weights, d_weight, OUTPUTS * INPUTS},
+    {"bias", bias, d_bias, OUTPUTS},
+  };
+  int failure_count = 0;
+  for (size_t i = 0; i < sizeof(checks) / sizeof(checks[0]); i++) {
+    double slopes[MOST_VALUES] = {0.0};
+    int slope_status = unit_test_measure_slopes(checks[i].values, checks[i].count, STEP, calculate_loss, test, slopes);
+    char name[NAME_SIZE];
+    (void)snprintf(name, sizeof(name), "%s, the gradient of the %s", function_name, checks[i].name);  // The room is enough for each name.
+    failure_count += unit_test_report(name, slope_status == 0, "the loss has a slope for each number");
+    failure_count += unit_test_array(name, checks[i].gradient, slopes, checks[i].count, TOLERANCE);
+  }
+  return failure_count;
 }
 
 /** {@inheritdoc} */

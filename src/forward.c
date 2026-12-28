@@ -9,6 +9,7 @@
 
 #include <stddef.h>
 #include <allocator.h>
+#include <num.h>
 #include "../include/dense.h"
 #include "layer.h"
 #include "products.h"
@@ -98,11 +99,7 @@ static void compute_row(const struct dense_layer *layer, const double *input, do
   size_t out_features = (size_t)layer->out_features;
   for (size_t j = 0; j < out_features; j++) {
     const double *weights = &layer->weights[j * in_features];
-    double sum = layer->bias[j];
-    for (size_t i = 0; i < in_features; i++) {
-      sum = sum + (weights[i] * input[i]);
-    }
-    output[j] = sum;
+    output[j] = num_sum_products(layer->bias[j], weights, input, in_features);
   }
 }
 
@@ -170,9 +167,7 @@ struct turned_weights {
 static void start_with_bias(const struct forward_pass *pass) {
   size_t out_features = (size_t)pass->layer->out_features;
   for (size_t t = 0; t < pass->rows; t++) {
-    for (size_t j = 0; j < out_features; j++) {
-      pass->output[(t * out_features) + j] = pass->layer->bias[j];
-    }
+    num_copy(pass->layer->bias, &pass->output[t * out_features], out_features);
   }
 }
 
@@ -189,8 +184,8 @@ static void turn_weights(const struct dense_layer *layer, struct turned_weights 
   size_t in_features = (size_t)layer->in_features;
   size_t inputs_left = in_features - block->first_input;
   size_t outputs_left = (size_t)layer->out_features - block->first_output;
-  block->input_count = (inputs_left < BLOCK_INPUTS) ? inputs_left : BLOCK_INPUTS;
-  block->output_count = (outputs_left < BLOCK_OUTPUTS) ? outputs_left : BLOCK_OUTPUTS;
+  block->input_count = num_smaller_size(inputs_left, BLOCK_INPUTS);
+  block->output_count = num_smaller_size(outputs_left, BLOCK_OUTPUTS);
   for (size_t j = 0; j < block->output_count; j++) {
     size_t output = block->first_output + j;
     const double *weights = &layer->weights[(output * in_features) + block->first_input];

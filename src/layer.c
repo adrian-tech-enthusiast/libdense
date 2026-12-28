@@ -7,6 +7,7 @@
 #include <limits.h>
 #include <stddef.h>
 #include <allocator.h>
+#include <num.h>
 #include "../include/dense.h"
 #include "layer.h"
 
@@ -58,8 +59,8 @@ struct dense_layer* dense_layer_create(int in_features, int out_features) {
   }
   layer->in_features = in_features;
   layer->out_features = out_features;
-  int longest_row = (in_features > out_features) ? in_features : out_features;
-  layer->most_rows = DENSE_MOST_VALUES / (size_t)longest_row;
+  size_t longest_row = num_larger_size((size_t)in_features, (size_t)out_features);
+  layer->most_rows = DENSE_MOST_VALUES / longest_row;
   size_t weight_count = dense_internal_weight_count(layer);
   // The parameters are 0, so a layer that nobody initialized computes nothing by accident.
   layer->weights = allocator_allocate_zeroed(weight_count, sizeof(double));

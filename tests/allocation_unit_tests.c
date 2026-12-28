@@ -81,26 +81,32 @@ static enum allocator_job_result run_passes(void *context) {
 }
 
 /**
- * Let each request of a job fail in turn.
+ * Let each request of a job fail in turn: once alone, and once with all requests after it.
  *
  * @param const char *subject
  *   What the job is.
+ * @param const char *subject_without_memory
+ *   The same, when no request after the failing one is granted.
  * @param allocator_job_function job
  *   The job.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_job(const char *subject, allocator_job_function job) {
+static int check_job(const char *subject, const char *subject_without_memory, allocator_job_function job) {
   struct allocator_counter *counter = allocator_counter_of_program();
+  char text[ALLOCATOR_COUNTER_TEXT_SIZE];
   struct allocator_counter_report report = allocator_counter_fail_each(counter, job, NULL, MOST_ROUNDS);
-  int failure_count = unit_test_report(subject, report.failed_count == REQUEST_COUNT, "asks for memory three times");
-  return failure_count + unit_test_report(subject, report.wrong_count == 0, "says when memory is missing, and leaves no block");
+  int is_right = allocator_counter_describe(&report, REQUEST_COUNT, text, sizeof(text));
+  int failure_count = unit_test_report(subject, is_right, text);
+  report = allocator_counter_fail_from_each(counter, job, NULL, MOST_ROUNDS);
+  is_right = allocator_counter_describe(&report, REQUEST_COUNT, text, sizeof(text));
+  return failure_count + unit_test_report(subject_without_memory, is_right, text);
 }
 
 /** {@inheritdoc} */
 int run_allocation_unit_tests(void) {
-  int failure_count = check_job("dense_layer_create()", create_layer);
-  failure_count += check_job("dense_layer_create() and all passes", run_passes);
+  int failure_count = check_job("dense_layer_create()", "dense_layer_create(), with no memory after that", create_layer);
+  failure_count += check_job("dense_layer_create() and all passes", "dense_layer_create() and all passes, with no memory after that", run_passes);
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
