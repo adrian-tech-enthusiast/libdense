@@ -97,10 +97,10 @@ instruction set of a 64-bit x86 machine. Without this option, the last digits ca
 It makes a layer, draws its weights, and runs one row through it:
 
 ```c
-#include <dense.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <dense.h>
 
 /**
  * Give the next number in [0, 1). The same start gives the same numbers on every machine.
@@ -152,9 +152,9 @@ weight then goes a small step against its gradient. The input is the data, so no
 gradient: `d_input` is left out, and the backward pass skips it.
 
 ```c
-#include <dense.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <dense.h>
 
 /**
  * Do one round with four rows.
