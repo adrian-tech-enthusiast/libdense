@@ -1,7 +1,7 @@
 /**
  * @file rows_unit_tests.c
- * @brief The tests that compare the functions for several rows with plain loops, and the loop for
- *   a single row with the blocks, bit for bit.
+ * @brief The tests that compare the passes with plain loops, bit for bit: every way that a pass can
+ *   take has to give the same.
  */
 
 #include <math.h>
@@ -9,11 +9,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <prng.h>
 #include <test.h>
 #include "../include/dense.h"
-#include "../src/layer.h"
 #include "rows_unit_tests.h"
 #include "test_layers.h"
 
@@ -26,19 +24,9 @@
 #define MAX_ROWS 9
 
 /**
- * The number of values from one row to the next for dense_add_products().
- */
-#define ROW_STEP (MAX_OUTPUTS + 2)
-
-/**
  * The room for the name of a check.
  */
 #define NAME_SIZE 140
-
-/**
- * What the sums' neighbors hold, so that a write beside the sums is seen.
- */
-#define UNTOUCHED 12345.0
 
 /**
  * What a pass over some rows gets.
@@ -130,7 +118,7 @@ static void fill_values(double *values, size_t count, struct prng *prng) {
 /**
  * Calculate the output of the rows with plain loops.
  *
- * @param const struct dense_layer *layer
+ * @param struct dense_layer *layer
  *   The layer.
  * @param const double *input
  *   The input of the rows.
@@ -139,14 +127,16 @@ static void fill_values(double *values, size_t count, struct prng *prng) {
  * @param double *output
  *   The place for the output.
  */
-static void expect_output(const struct dense_layer *layer, const double *input, size_t rows, double *output) {
-  size_t inputs = (size_t)layer->in_features;
-  size_t outputs = (size_t)layer->out_features;
+static void expect_output(struct dense_layer *layer, const double *input, size_t rows, double *output) {
+  size_t inputs = (size_t)dense_layer_in_features(layer);
+  size_t outputs = (size_t)dense_layer_out_features(layer);
+  const double *weights = dense_layer_weights(layer);
+  const double *bias = dense_layer_bias(layer);
   for (size_t t = 0; t < rows; t++) {
     for (size_t j = 0; j < outputs; j++) {
-      double sum = layer->bias[j];
+      double sum = bias[j];
       for (size_t i = 0; i < inputs; i++) {
-        sum = sum + (layer->weights[(j * inputs) + i] * input[(t * inputs) + i]);
+        sum = sum + (weights[(j * inputs) + i] * input[(t * inputs) + i]);
       }
       output[(t * outputs) + j] = sum;
     }
@@ -167,8 +157,8 @@ static void expect_output(const struct dense_layer *layer, const double *input, 
  *   The place for the gradients.
  */
 static void expect_parameter_gradients(const struct dense_layer *layer, const struct rows_input *data, size_t rows, struct rows_results *results) {
-  size_t inputs = (size_t)layer->in_features;
-  size_t outputs = (size_t)layer->out_features;
+  size_t inputs = (size_t)dense_layer_in_features(layer);
+  size_t outputs = (size_t)dense_layer_out_features(layer);
   for (size_t j = 0; j < outputs; j++) {
     results->d_bias[j] = 0.0;
     for (size_t i = 0; i < inputs; i++) {
@@ -188,7 +178,7 @@ static void expect_parameter_gradients(const struct dense_layer *layer, const st
  * Calculate the gradient of the input with plain loops: each value is a sum over the outputs of
  * its row.
  *
- * @param const struct dense_layer *layer
+ * @param struct dense_layer *layer
  *   The layer.
  * @param const double *d_output
  *   The gradient of the output.
@@ -197,14 +187,15 @@ static void expect_parameter_gradients(const struct dense_layer *layer, const st
  * @param double *d_input
  *   The place for the gradient.
  */
-static void expect_input_gradient(const struct dense_layer *layer, const double *d_output, size_t rows, double *d_input) {
-  size_t inputs = (size_t)layer->in_features;
-  size_t outputs = (size_t)layer->out_features;
+static void expect_input_gradient(struct dense_layer *layer, const double *d_output, size_t rows, double *d_input) {
+  size_t inputs = (size_t)dense_layer_in_features(layer);
+  size_t outputs = (size_t)dense_layer_out_features(layer);
+  const double *weights = dense_layer_weights(layer);
   for (size_t t = 0; t < rows; t++) {
     for (size_t i = 0; i < inputs; i++) {
       double sum = 0.0;
       for (size_t j = 0; j < outputs; j++) {
-        sum = sum + (layer->weights[(j * inputs) + i] * d_output[(t * outputs) + j]);
+        sum = sum + (weights[(j * inputs) + i] * d_output[(t * outputs) + j]);
       }
       d_input[(t * inputs) + i] = sum;
     }
@@ -227,8 +218,10 @@ static void expect_input_gradient(const struct dense_layer *layer, const double 
  *   How many checks failed. Only those have a line, because there are hundreds of shapes.
  */
 static int compare_results(const struct dense_layer *layer, int rows, const struct rows_results *actual, const struct rows_results *expected) {
-  size_t inputs = (size_t)layer->in_features;
-  size_t outputs = (size_t)layer->out_features;
+  int in_features = dense_layer_in_features(layer);
+  int out_features = dense_layer_out_features(layer);
+  size_t inputs = (size_t)in_features;
+  size_t outputs = (size_t)out_features;
   int is_output_same = unit_test_are_same_numbers(actual->output, expected->output, (size_t)rows * outputs);
   int is_d_input_same = unit_test_are_same_numbers(actual->d_input, expected->d_input, (size_t)rows * inputs);
   int is_d_weight_same = unit_test_are_same_numbers(actual->d_weight, expected->d_weight, outputs * inputs);
@@ -237,7 +230,7 @@ static int compare_results(const struct dense_layer *layer, int rows, const stru
     return 0;
   }
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%d inputs, %d outputs, %d rows; the output, d_input, d_weight, d_bias: %d%d%d%d", layer->in_features, layer->out_features, rows, is_output_same, is_d_input_same, is_d_weight_same, is_d_bias_same); // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "%d inputs, %d outputs, %d rows; the output, d_input, d_weight, d_bias: %d%d%d%d", in_features, out_features, rows, is_output_same, is_d_input_same, is_d_weight_same, is_d_bias_same); // The room is enough for each number.
   return unit_test_report("the bits of the plain loops for", 0, name);
 }
 
@@ -270,8 +263,10 @@ static int check_shape(int inputs, int outputs, int rows) {
     dense_layer_destroy(layer);
     return unit_test_report("prng_create()", 0, "has memory for a generator");
   }
-  fill_values(layer->weights, (size_t)inputs * (size_t)outputs, prng);
-  fill_values(layer->bias, (size_t)outputs, prng);
+  double *weights = dense_layer_weights(layer);
+  double *bias = dense_layer_bias(layer);
+  fill_values(weights, (size_t)inputs * (size_t)outputs, prng);
+  fill_values(bias, (size_t)outputs, prng);
   fill_values(data.input, (size_t)rows * (size_t)inputs, prng);
   fill_values(data.d_output, (size_t)rows * (size_t)outputs, prng);
   prng_destroy(prng);
@@ -335,9 +330,9 @@ struct single_row_case {
 };
 
 /**
- * Compare the gradients of a layer with one output for a single row, which has a loop of its own,
- * with the sums of dense_add_products(), which goes through the blocks. The input has zeros of
- * both signs, an infinity and NaN.
+ * Compare the gradients of a layer with one output for a single row, whose sums have a single
+ * product each, with a sum that starts at 0.0. The input has zeros of both signs, an infinity and
+ * NaN.
  *
  * @param int inputs
  *   The number of inputs, at most MAX_INPUTS.
@@ -352,20 +347,21 @@ static int compare_single_row(int inputs, double d_output) {
   double d_input[MAX_INPUTS];
   double d_weight[MAX_INPUTS];
   double d_bias[1];
-  double expected[MAX_INPUTS] = {0.0};
+  double expected[MAX_INPUTS];
   struct dense_layer *layer = create_zero_layer(inputs, 1);
   if (layer == NULL) {
     return 1;
   }
+  double *weights = dense_layer_weights(layer);
   for (int i = 0; i < inputs; i++) {
-    layer->weights[i] = numbers[(size_t)i % (sizeof(numbers) / sizeof(numbers[0]))];
+    weights[i] = numbers[(size_t)i % (sizeof(numbers) / sizeof(numbers[0]))];
+    double product = d_output * weights[i];
+    expected[i] = 0.0 + product;
   }
 
   // The weights are the input too, so that both gradients have the same products.
-  const struct dense_backward_pass pass = {.input = layer->weights, .d_output = &d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
-  const struct dense_products products = {.factors = &d_output, .factor_step = 1, .rows = layer->weights, .row_step = (size_t)inputs, .count = 1};
+  const struct dense_backward_pass pass = {.input = weights, .d_output = &d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
   int status = dense_layer_backward_rows(layer, &pass, 1);
-  status += dense_add_products(&products, expected, (size_t)inputs);
   int is_d_input_same = unit_test_are_same_numbers(d_input, expected, (size_t)inputs);
   int is_d_weight_same = unit_test_are_same_numbers(d_weight, expected, (size_t)inputs);
   dense_layer_destroy(layer);
@@ -373,17 +369,17 @@ static int compare_single_row(int inputs, double d_output) {
 }
 
 /**
- * Check the loop for a single row: every number of inputs, with gradients of each kind.
+ * Check the gradients of a single row: every number of inputs, with gradients of each kind.
  *
  * @return int
  *   The number of failed checks.
  */
 static int check_single_rows(void) {
   static const struct single_row_case cases[] = {
-    {"gives the bits of the blocks", 0.75},
-    {"gives the bits of the blocks for a gradient of -0.0", -0.0},
-    {"gives the bits of the blocks for an infinite gradient", -INFINITY},
-    {"gives the bits of the blocks for a gradient of NaN", NAN},
+    {"gives the bits of a sum", 0.75},
+    {"gives the bits of a sum for a gradient of -0.0", -0.0},
+    {"gives the bits of a sum for an infinite gradient", -INFINITY},
+    {"gives the bits of a sum for a gradient of NaN", NAN},
   };
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -396,70 +392,9 @@ static int check_single_rows(void) {
   return failure_count;
 }
 
-/**
- * Call dense_add_products() for rows and factors that stand apart, and compare the sums with
- * plain loops. Nothing beside the sums may change.
- *
- * @param size_t count
- *   The number of rows.
- * @param size_t width
- *   The number of sums.
- *
- * @return int
- *   How many checks failed.
- */
-static int check_sums(size_t count, size_t width) {
-  double factors[MAX_ROWS * 3];
-  double rows[MAX_ROWS * ROW_STEP];
-  double sums[MAX_OUTPUTS + 1];
-  double expected[MAX_OUTPUTS + 1];
-  struct prng *prng = prng_create((count * 1000U) + width);
-  if (prng == NULL) {
-    return unit_test_report("prng_create()", 0, "has memory for a generator");
-  }
-  fill_values(factors, sizeof(factors) / sizeof(factors[0]), prng);
-  fill_values(rows, sizeof(rows) / sizeof(rows[0]), prng);
-  fill_values(sums, width, prng);
-  prng_destroy(prng);
-  for (size_t i = width; i <= MAX_OUTPUTS; i++) {
-    sums[i] = UNTOUCHED;
-  }
-  memcpy(expected, sums, sizeof(expected));
-  for (size_t r = 0; r < count; r++) {
-    for (size_t i = 0; i < width; i++) {
-      expected[i] = expected[i] + (factors[r * 3] * rows[(r * ROW_STEP) + i]);
-    }
-  }
-  const struct dense_products products = {.factors = factors, .factor_step = 3, .rows = rows, .row_step = ROW_STEP, .count = count};
-  int status = dense_add_products(&products, sums, width);
-  if (status == 0 && unit_test_are_same_numbers(sums, expected, MAX_OUTPUTS + 1)) {
-    return 0;
-  }
-  char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%zu sums over %zu rows, with the status %d", width, count, status); // The room is enough for each number.
-  return unit_test_report("dense_add_products() with", 0, name);
-}
-
-/**
- * Check dense_add_products() for each number of rows and sums, also none.
- *
- * @return int
- *   How many checks failed.
- */
-static int check_add_products(void) {
-  int failure_count = 0;
-  for (size_t count = 0; count <= MAX_ROWS; count++) {
-    for (size_t width = 0; width <= MAX_OUTPUTS; width++) {
-      failure_count += check_sums(count, width);
-    }
-  }
-  return failure_count + unit_test_report("dense_add_products()", failure_count == 0, "gives the same bits as plain loops for every number of rows and sums");
-}
-
 /** {@inheritdoc} */
 int run_rows_unit_tests(void) {
   int failure_count = check_shapes();
   failure_count += check_single_rows();
-  failure_count += check_add_products();
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

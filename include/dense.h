@@ -13,13 +13,11 @@
  * A function that returns a status gives 0 when it did its work, and 1 when it refuses the
  * call: a pointer is NULL where one is needed, a number of rows is below 1 or so large that a
  * size_t can't hold the size of an array, or an array that the call writes shares memory with
- * another array of the call or with the layer. It writes nothing then. Two functions differ:
- * dense_layer_init() writes zeros when it refuses its generator, and for dense_add_products()
- * a count of 0 is no mistake, but no work, and a step of 0 is refused.
+ * another array of the call or with the layer. It writes nothing then. Only dense_layer_init()
+ * differs: it writes zeros when it refuses a number of its generator.
  *
  * Several threads can use one layer at the same time, each with its own arrays, as long as
  * nobody calls dense_layer_init() or writes a weight: the passes only read the layer.
- * dense_add_products() keeps nothing.
  *
  * NaN and the infinities go through the passes by the rules of the numbers, and the status is
  * 0. A weight of 0 and an input of infinity give NaN. So a program that has to notice them
@@ -36,8 +34,6 @@
 
 #ifndef DENSE_H
 #define DENSE_H
-
-#include <stddef.h>
 
 /**
  * A dense (fully connected) layer.
@@ -141,6 +137,8 @@ int dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, 
  * weight of an extra input that is always 1. Their formula 2, which each output
  * then goes through, is not part of this layer.
  *
+ * An output is -0.0 when its bias and all of its products are -0.0: the sum starts at the bias.
+ *
  * For several rows, one call of dense_layer_forward_rows() is faster than a call for each.
  *
  * @param const struct dense_layer *layer
@@ -219,8 +217,11 @@ struct dense_backward_pass {
  * input's is formula 7. The bias has formula 6 with an input of 1.
  *
  * It is dense_layer_backward_rows() for one row, with the same results: each gradient is a
- * sum that starts at 0.0, so none is -0.0. For several rows, one call of
- * dense_layer_backward_rows() is faster than a call for each, and it adds the gradients up.
+ * sum that starts at 0.0, so none is -0.0. That holds for the usual rounding, to the nearest
+ * number. With rounding down, 0.0 + -0.0 is -0.0.
+ *
+ * For several rows, one call of dense_layer_backward_rows() is faster than a call for each, and
+ * it adds the gradients up.
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
@@ -290,77 +291,6 @@ int dense_layer_forward_rows(const struct dense_layer *layer, const double *inpu
 int dense_layer_backward_rows(const struct dense_layer *layer, const struct dense_backward_pass *pass, int rows);
 
 /**
- * Some rows of values and a factor for each of them: what dense_add_products() adds up.
- *
- * The rows and the factors can be parts of larger blocks, so each has its own step.
- */
-struct dense_products {
-
-  /**
-   * The factors, one per row.
-   *
-   * @var const double *factors.
-   */
-  const double *factors;
-
-  /**
-   * The number of values from one factor to the next: 1 when they stand side by side. 0 is
-   * refused: a step that was left out would take the first factor for every row.
-   *
-   * @var size_t factor_step.
-   */
-  size_t factor_step;
-
-  /**
-   * The first value of the first row.
-   *
-   * @var const double *rows.
-   */
-  const double *rows;
-
-  /**
-   * The number of values from the start of one row to the start of the next. 0 is refused.
-   *
-   * @var size_t row_step.
-   */
-  size_t row_step;
-
-  /**
-   * The number of rows. With 0 the sums stay as they are.
-   *
-   * @var size_t count.
-   */
-  size_t count;
-};
-
-/**
- * Add the products of the rows with their factors to a row of sums.
- *
- * Formula: sums[i] = sums[i] + sum_r factors[r * factor_step] * rows[r * row_step + i]
- *
- * Each sum adds its products one at a time, in the order of the rows. So the result is the
- * same, bit for bit, as that of a loop over the rows for one sum after the other. This
- * function calculates the sums side by side, which is several times faster.
- *
- * Without rows, or without sums, there is nothing to add: the call gives 0, and writes nothing.
- *
- * @param const struct dense_products *products
- *   The rows and their factors.
- * @param double *sums
- *   The sums, width values. They share no memory with the rows or the factors. All the memory
- *   from the first value of the first row to the last value of the last row counts, also what
- *   stands between two rows. The same is true for the factors.
- * @param size_t width
- *   The number of sums.
- *
- * @return int
- *   0 on success; 1 for a NULL argument or a NULL pointer in the struct, for a step of 0, for
- *   more values than a size_t can hold the size of, and for sums that share memory with the
- *   rows or the factors. The sums stay as they are then.
- */
-int dense_add_products(const struct dense_products *products, double *sums, size_t width);
-
-/**
  * Give the number of input features of a layer.
  *
  * @param const struct dense_layer *layer
@@ -385,24 +315,24 @@ int dense_layer_out_features(const struct dense_layer *layer);
 /**
  * Give the weights of a layer, to read and to write them.
  *
- * @param const struct dense_layer *layer
- *   The dense layer. It may be const: the values belong to it, and can be changed all the same.
+ * @param struct dense_layer *layer
+ *   The dense layer. It isn't const, because its values can be changed through the result.
  *
  * @return double*
  *   The out_features x in_features weights, row-major. They belong to the layer. NULL for a
  *   NULL layer.
  */
-double* dense_layer_weights(const struct dense_layer *layer);
+double* dense_layer_weights(struct dense_layer *layer);
 
 /**
  * Give the bias of a layer, to read and to write it.
  *
- * @param const struct dense_layer *layer
- *   The dense layer. It may be const, as for dense_layer_weights().
+ * @param struct dense_layer *layer
+ *   The dense layer. It isn't const, as for dense_layer_weights().
  *
  * @return double*
  *   The out_features values. They belong to the layer. NULL for a NULL layer.
  */
-double* dense_layer_bias(const struct dense_layer *layer);
+double* dense_layer_bias(struct dense_layer *layer);
 
 #endif // DENSE_H

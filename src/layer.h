@@ -9,13 +9,7 @@
 #define LAYER_H
 
 #include <stddef.h>
-#include <stdint.h>
 #include "../include/dense.h"
-
-/**
- * The largest number of values that an array can have: a size_t holds its size.
- */
-#define DENSE_MOST_VALUES (SIZE_MAX / sizeof(double))
 
 /**
  * A dense layer.
@@ -37,8 +31,8 @@ struct dense_layer {
   int out_features;
 
   /**
-   * The largest number of rows for one pass: a size_t can hold the size of their inputs and
-   * of their outputs.
+   * The largest number of rows for one pass, from dense_internal_find_most_rows(). It is kept,
+   * because a division in each call would take longer than a small pass.
    *
    * @var size_t most_rows.
    */
@@ -58,6 +52,20 @@ struct dense_layer {
    */
   double *bias;
 };
+
+/**
+ * Find the largest number of rows that a layer takes in one pass: a size_t can hold the size of
+ * their inputs and of their outputs.
+ *
+ * @param size_t in_features
+ *   The number of input features, at least 1.
+ * @param size_t out_features
+ *   The number of output features, at least 1.
+ *
+ * @return size_t
+ *   The largest number of rows.
+ */
+size_t dense_internal_find_most_rows(size_t in_features, size_t out_features);
 
 /**
  * Tell whether a pass over this number of rows is possible.

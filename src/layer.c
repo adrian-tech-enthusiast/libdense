@@ -6,6 +6,7 @@
 #include <float.h>
 #include <limits.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <allocator.h>
 #include <num.h>
 #include "../include/dense.h"
@@ -18,9 +19,20 @@
 _Static_assert(INT_MAX == 2147483647, "libdense needs an int of 32 bits: it counts the features and the rows");
 _Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdense needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
 
+/**
+ * The largest number of values that an array can have: a size_t holds its size.
+ */
+#define MOST_VALUES (SIZE_MAX / sizeof(double))
+
 /** {@inheritdoc} */
 size_t dense_internal_weight_count(const struct dense_layer *layer) {
   return (size_t)layer->out_features * (size_t)layer->in_features;
+}
+
+/** {@inheritdoc} */
+size_t dense_internal_find_most_rows(size_t in_features, size_t out_features) {
+  size_t longest_row = num_larger_size(in_features, out_features);
+  return MOST_VALUES / longest_row;
 }
 
 /** {@inheritdoc} */
@@ -46,7 +58,7 @@ static int is_shape_allowed(int in_features, int out_features) {
   }
 
   // It divides, because with a size_t of 32 bits the product could wrap around.
-  return (size_t)in_features <= DENSE_MOST_VALUES / (size_t)out_features;
+  return (size_t)in_features <= MOST_VALUES / (size_t)out_features;
 }
 
 /** {@inheritdoc} */
@@ -60,8 +72,7 @@ struct dense_layer* dense_layer_create(int in_features, int out_features) {
   }
   layer->in_features = in_features;
   layer->out_features = out_features;
-  size_t longest_row = num_larger_size((size_t)in_features, (size_t)out_features);
-  layer->most_rows = DENSE_MOST_VALUES / longest_row;
+  layer->most_rows = dense_internal_find_most_rows((size_t)in_features, (size_t)out_features);
   size_t weight_count = dense_internal_weight_count(layer);
 
   // The parameters are 0, so a layer that nobody initialized computes nothing by accident.
@@ -95,11 +106,11 @@ int dense_layer_out_features(const struct dense_layer *layer) {
 }
 
 /** {@inheritdoc} */
-double* dense_layer_weights(const struct dense_layer *layer) {
+double* dense_layer_weights(struct dense_layer *layer) {
   return (layer == NULL) ? NULL : layer->weights;
 }
 
 /** {@inheritdoc} */
-double* dense_layer_bias(const struct dense_layer *layer) {
+double* dense_layer_bias(struct dense_layer *layer) {
   return (layer == NULL) ? NULL : layer->bias;
 }

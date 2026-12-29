@@ -8,24 +8,28 @@
 #include <limits.h>
 #include <math.h>
 #include <stddef.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <test.h>
 #include "../include/dense.h"
 #include "../src/layer.h"
 #include "refusal_unit_tests.h"
+#include "test_layers.h"
 
 /**
- * The shape of the layer, and the largest number of rows here.
+ * The shape of the layer.
  */
 #define INPUTS 2
 #define OUTPUTS 3
-#define MOST_ROWS 2
 
 /**
- * The rows for which the arrays have values: one more than the layer takes. So a pass that
- * should be refused for its rows has no other reason.
+ * The largest number of rows of a layer whose limit is set by hand.
+ */
+#define ROWS_SET_BY_HAND 2
+
+/**
+ * The rows for which the arrays have values: one more than that limit. So a pass that should be
+ * refused for its rows has no other reason.
  */
 #define ARRAY_ROWS 3
 
@@ -35,16 +39,16 @@
 #define NAME_SIZE 120
 
 /**
- * The parameters of the layer.
+ * The parameters of a layer.
  */
 static double layer_weights[OUTPUTS * INPUTS] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
 static double layer_bias[OUTPUTS] = {0.5, -0.5, 0.25};
 
 /**
- * The layer. Only with very many features is a number of rows too large that an int can hold,
- * so this layer says itself how many it takes.
+ * A layer whose largest number of rows is set by hand. One from dense_layer_create() refuses a
+ * number that an int can hold only with a billion features.
  */
-static const struct dense_layer small_layer = {.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = MOST_ROWS, .weights = layer_weights, .bias = layer_bias};
+static const struct dense_layer layer_set_by_hand = {.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = ROWS_SET_BY_HAND, .weights = layer_weights, .bias = layer_bias};
 
 /**
  * The input and the output's gradient for ARRAY_ROWS rows.
@@ -65,11 +69,11 @@ struct refused_pass {
   const char *reason;
 
   /**
-   * The layer.
+   * 1 when there is a layer.
    *
-   * @var const struct dense_layer *layer.
+   * @var int has_layer.
    */
-  const struct dense_layer *layer;
+  int has_layer;
 
   /**
    * The input.
@@ -94,42 +98,72 @@ struct refused_pass {
 };
 
 /**
- * The forward passes that are refused.
+ * The forward passes that each layer refuses.
  */
 static const struct refused_pass refused_forward_passes[] = {
-  {"no layer", NULL, rows_input, 1, 1},
-  {"no input", &small_layer, NULL, 1, 1},
-  {"no output", &small_layer, rows_input, 0, 1},
-  {"no rows", &small_layer, rows_input, 1, 0},
-  {"-1 rows", &small_layer, rows_input, 1, -1},
-  {"the smallest number for the rows", &small_layer, rows_input, 1, INT_MIN},
-  {"one row more than the layer takes", &small_layer, rows_input, 1, MOST_ROWS + 1},
-  {"the largest number for the rows", &small_layer, rows_input, 1, INT_MAX},
+  {"no layer", 0, rows_input, 1, 1},
+  {"no input", 1, NULL, 1, 1},
+  {"no output", 1, rows_input, 0, 1},
+  {"no rows", 1, rows_input, 1, 0},
+  {"-1 rows", 1, rows_input, 1, -1},
+  {"the smallest number for the rows", 1, rows_input, 1, INT_MIN},
 };
 
 /**
- * Check the forward passes that are refused. The ones with one row go to both functions.
+ * The ones that only a layer with a limit set by hand refuses.
+ */
+static const struct refused_pass refused_large_passes[] = {
+  {"one row more than the limit that is set by hand", 1, rows_input, 1, ROWS_SET_BY_HAND + 1},
+  {"the largest number for the rows", 1, rows_input, 1, INT_MAX},
+};
+
+/**
+ * Check a forward pass that is refused. One with one row goes to both functions.
+ *
+ * @param const struct refused_pass *test
+ *   The pass.
+ * @param const struct dense_layer *layer
+ *   The layer.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_forward_passes(void) {
-  int failure_count = 0;
-  for (size_t i = 0; i < sizeof(refused_forward_passes) / sizeof(refused_forward_passes[0]); i++) {
-    const struct refused_pass *test = &refused_forward_passes[i];
-    double output[ARRAY_ROWS * OUTPUTS];
-    unit_test_mark_values(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
-    double *place = (test->has_place != 0) ? output : NULL;
-    int status = dense_layer_forward_rows(test->layer, test->input, place, test->rows);
-    size_t change_count = unit_test_count_changes(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
-    failure_count += unit_test_report("dense_layer_forward_rows() refuses", status == 1 && change_count == 0, test->reason);
-    if (test->rows == 1) {
-      status = dense_layer_forward(test->layer, test->input, place);
-      change_count = unit_test_count_changes(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
-      failure_count += unit_test_report("dense_layer_forward() refuses", status == 1 && change_count == 0, test->reason);
-    }
+static int check_forward_pass(const struct refused_pass *test, const struct dense_layer *layer) {
+  const struct dense_layer *used_layer = (test->has_layer != 0) ? layer : NULL;
+  double output[ARRAY_ROWS * OUTPUTS];
+  unit_test_mark_values(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
+  double *place = (test->has_place != 0) ? output : NULL;
+  int status = dense_layer_forward_rows(used_layer, test->input, place, test->rows);
+  size_t change_count = unit_test_count_changes(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
+  int failure_count = unit_test_report("dense_layer_forward_rows() refuses", status == 1 && change_count == 0, test->reason);
+  if (test->rows == 1) {
+    status = dense_layer_forward(used_layer, test->input, place);
+    change_count = unit_test_count_changes(output, ARRAY_ROWS * OUTPUTS, sizeof(double));
+    failure_count += unit_test_report("dense_layer_forward() refuses", status == 1 && change_count == 0, test->reason);
   }
   return failure_count;
+}
+
+/**
+ * Check the forward passes that are refused, and the largest number of rows, which isn't.
+ *
+ * @param const struct dense_layer *layer
+ *   A layer from dense_layer_create().
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_forward_passes(const struct dense_layer *layer) {
+  int failure_count = 0;
+  for (size_t i = 0; i < sizeof(refused_forward_passes) / sizeof(refused_forward_passes[0]); i++) {
+    failure_count += check_forward_pass(&refused_forward_passes[i], layer);
+  }
+  for (size_t i = 0; i < sizeof(refused_large_passes) / sizeof(refused_large_passes[0]); i++) {
+    failure_count += check_forward_pass(&refused_large_passes[i], &layer_set_by_hand);
+  }
+  double output[ROWS_SET_BY_HAND * OUTPUTS];
+  int status = dense_layer_forward_rows(&layer_set_by_hand, rows_input, output, ROWS_SET_BY_HAND);
+  return failure_count + unit_test_report("dense_layer_forward_rows()", status == 0, "takes the largest number of rows");
 }
 
 /**
@@ -192,7 +226,7 @@ static struct dense_backward_pass start_pass(struct gradient_places *places) {
  */
 static int check_refused_pass(const char *reason, const struct dense_layer *layer, const struct dense_backward_pass *pass, const struct gradient_places *places) {
   int status = dense_layer_backward(layer, pass);
-  int status_of_rows = dense_layer_backward_rows(layer, pass, MOST_ROWS);
+  int status_of_rows = dense_layer_backward_rows(layer, pass, ARRAY_ROWS);
   size_t change_count = unit_test_count_changes(places->d_input, ARRAY_ROWS * INPUTS, sizeof(double));
   change_count += unit_test_count_changes(places->d_weight, OUTPUTS * INPUTS, sizeof(double));
   change_count += unit_test_count_changes(places->d_bias, OUTPUTS, sizeof(double));
@@ -203,46 +237,50 @@ static int check_refused_pass(const char *reason, const struct dense_layer *laye
 /**
  * Check a backward pass without each of the things that it needs.
  *
+ * @param const struct dense_layer *layer
+ *   A layer from dense_layer_create().
+ *
  * @return int
  *   How many checks failed.
  */
-static int check_incomplete_passes(void) {
+static int check_incomplete_passes(const struct dense_layer *layer) {
   struct gradient_places places;
   struct dense_backward_pass pass = start_pass(&places);
   int failure_count = check_refused_pass("no layer", NULL, &pass, &places);
-  failure_count += check_refused_pass("no arrays", &small_layer, NULL, &places);
+  failure_count += check_refused_pass("no arrays", layer, NULL, &places);
   pass.input = NULL;
-  failure_count += check_refused_pass("no input", &small_layer, &pass, &places);
+  failure_count += check_refused_pass("no input", layer, &pass, &places);
   pass = start_pass(&places);
   pass.d_output = NULL;
-  failure_count += check_refused_pass("no gradient of the output", &small_layer, &pass, &places);
+  failure_count += check_refused_pass("no gradient of the output", layer, &pass, &places);
   pass = start_pass(&places);
   pass.d_weight = NULL;
-  failure_count += check_refused_pass("no place for the gradient of the weights", &small_layer, &pass, &places);
+  failure_count += check_refused_pass("no place for the gradient of the weights", layer, &pass, &places);
   pass = start_pass(&places);
   pass.d_bias = NULL;
-  return failure_count + check_refused_pass("no place for the gradient of the bias", &small_layer, &pass, &places);
+  return failure_count + check_refused_pass("no place for the gradient of the bias", layer, &pass, &places);
 }
 
 /**
- * Check a backward pass for numbers of rows that no pass can have, and for the largest one.
+ * Check a backward pass for numbers of rows that no pass can have, and for the largest one. The limit
+ * is set by hand here.
  *
  * @return int
  *   How many checks failed.
  */
 static int check_backward_rows(void) {
-  static const int refused_rows[] = {0, -1, INT_MIN, MOST_ROWS + 1, INT_MAX};
+  static const int refused_rows[] = {0, -1, INT_MIN, ROWS_SET_BY_HAND + 1, INT_MAX};
   struct gradient_places places;
   struct dense_backward_pass pass = start_pass(&places);
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(refused_rows) / sizeof(refused_rows[0]); i++) {
-    int status = dense_layer_backward_rows(&small_layer, &pass, refused_rows[i]);
+    int status = dense_layer_backward_rows(&layer_set_by_hand, &pass, refused_rows[i]);
     size_t change_count = unit_test_count_changes(places.d_bias, OUTPUTS, sizeof(double));
     char reason[NAME_SIZE];
     (void)snprintf(reason, sizeof(reason), "%d rows", refused_rows[i]); // The room is enough for each number.
     failure_count += unit_test_report("dense_layer_backward_rows() refuses", status == 1 && change_count == 0, reason);
   }
-  int status = dense_layer_backward_rows(&small_layer, &pass, MOST_ROWS);
+  int status = dense_layer_backward_rows(&layer_set_by_hand, &pass, ROWS_SET_BY_HAND);
   return failure_count + unit_test_report("dense_layer_backward_rows()", status == 0, "takes the largest number of rows");
 }
 
@@ -250,17 +288,20 @@ static int check_backward_rows(void) {
  * Check a backward pass without a place for the gradient of the input: it is skipped, and the
  * other two are the same.
  *
+ * @param const struct dense_layer *layer
+ *   A layer from dense_layer_create().
+ *
  * @return int
  *   How many checks failed.
  */
-static int check_skipped_gradient(void) {
+static int check_skipped_gradient(const struct dense_layer *layer) {
   struct gradient_places all;
   struct gradient_places places;
   struct dense_backward_pass pass = start_pass(&all);
-  int status = dense_layer_backward(&small_layer, &pass);
+  int status = dense_layer_backward(layer, &pass);
   pass = start_pass(&places);
   pass.d_input = NULL;
-  int status_without = dense_layer_backward(&small_layer, &pass);
+  int status_without = dense_layer_backward(layer, &pass);
   int failure_count = unit_test_report("dense_layer_backward()", status == 0 && status_without == 0, "takes no place for the gradient of the input");
   failure_count += unit_test_array("the gradient of the weights beside a skipped one", places.d_weight, all.d_weight, OUTPUTS * INPUTS, 0.0);
   return failure_count + unit_test_array("the gradient of the bias beside a skipped one", places.d_bias, all.d_bias, OUTPUTS, 0.0);
@@ -319,12 +360,15 @@ static const struct draw_case draw_cases[] = {
  *   How many checks failed.
  */
 static int check_draw(const struct draw_case *test) {
-  double weights[OUTPUTS * INPUTS] = {9.0, 9.0, 9.0, 9.0, 9.0, 9.0};
-  double bias[OUTPUTS] = {9.0, 9.0, 9.0};
-  struct dense_layer layer = {.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = MOST_ROWS, .weights = weights, .bias = bias};
+  struct dense_layer *layer = create_test_layer(INPUTS, OUTPUTS, layer_weights, layer_bias);
+  if (layer == NULL) {
+    return 1;
+  }
+  const double *weights = dense_layer_weights(layer);
+  const double *bias = dense_layer_bias(layer);
   const double numbers[OUTPUTS * INPUTS] = {0.25, 0.25, test->draw, 0.25, 0.25, 0.25};
   struct unit_test_planned_numbers planned = {.numbers = numbers, .count = OUTPUTS * INPUTS, .given_count = 0};
-  int status = dense_layer_init(&layer, unit_test_next_number, &planned);
+  int status = dense_layer_init(layer, unit_test_next_number, &planned);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "%s a generator that gives %s", (test->is_allowed != 0) ? "takes" : "refuses", test->name); // The room is enough for each name.
   int failure_count = unit_test_report("dense_layer_init()", status == 1 - test->is_allowed, name);
@@ -342,7 +386,8 @@ static int check_draw(const struct draw_case *test) {
   failure_count += unit_test_array(name, bias, zeros, OUTPUTS, 0.0);
   static const double good_numbers[OUTPUTS * INPUTS] = {0.5, 0.5, 0.5, 0.5, 0.5, 0.5};
   struct unit_test_planned_numbers good_planned = {.numbers = good_numbers, .count = OUTPUTS * INPUTS, .given_count = 0};
-  status = dense_layer_init(&layer, unit_test_next_number, &good_planned);
+  status = dense_layer_init(layer, unit_test_next_number, &good_planned);
+  dense_layer_destroy(layer);
   (void)snprintf(name, sizeof(name), "takes the same layer again after %s", test->name); // The room is enough for each name.
   return failure_count + unit_test_report("dense_layer_init()", status == 0 && good_planned.given_count == OUTPUTS * INPUTS, name);
 }
@@ -354,13 +399,17 @@ static int check_draw(const struct draw_case *test) {
  *   How many checks failed.
  */
 static int check_init(void) {
-  double weights[OUTPUTS * INPUTS];
-  double bias[OUTPUTS];
+  struct dense_layer *layer = create_zero_layer(INPUTS, OUTPUTS);
+  if (layer == NULL) {
+    return 1;
+  }
+  double *weights = dense_layer_weights(layer);
+  double *bias = dense_layer_bias(layer);
   unit_test_mark_values(weights, OUTPUTS * INPUTS, sizeof(double));
   unit_test_mark_values(bias, OUTPUTS, sizeof(double));
-  struct dense_layer layer = {.in_features = INPUTS, .out_features = OUTPUTS, .most_rows = MOST_ROWS, .weights = weights, .bias = bias};
-  int status = dense_layer_init(&layer, NULL, NULL);
+  int status = dense_layer_init(layer, NULL, NULL);
   size_t change_count = unit_test_count_changes(weights, OUTPUTS * INPUTS, sizeof(double)) + unit_test_count_changes(bias, OUTPUTS, sizeof(double));
+  dense_layer_destroy(layer);
   int failure_count = unit_test_report("dense_layer_init()", status == 1 && change_count == 0, "refuses no generator");
   struct unit_test_planned_numbers planned = {.numbers = layer_bias, .count = OUTPUTS, .given_count = 0};
   status = dense_layer_init(NULL, unit_test_next_number, &planned);
@@ -369,98 +418,6 @@ static int check_init(void) {
     failure_count += check_draw(&draw_cases[i]);
   }
   return failure_count;
-}
-
-/**
- * Two rows and their factors for dense_add_products().
- */
-static const double product_factors[] = {1.0, 10.0};
-static const double product_rows[] = {1.0, 2.0, 3.0, 4.0};
-
-/**
- * A call of dense_add_products() that is refused.
- */
-struct refused_products {
-
-  /**
-   * The reason.
-   *
-   * @var const char *reason.
-   */
-  const char *reason;
-
-  /**
-   * The rows and their factors.
-   *
-   * @var struct dense_products products.
-   */
-  struct dense_products products;
-
-  /**
-   * The number of sums.
-   *
-   * @var size_t width.
-   */
-  size_t width;
-};
-
-/**
- * The calls. For the last ones, a size_t can't hold where the last value stands, or its size.
- */
-static const struct refused_products refused_products[] = {
-  {"no factors", {.factors = NULL, .factor_step = 1, .rows = product_rows, .row_step = 2, .count = 2}, 2},
-  {"no rows", {.factors = product_factors, .factor_step = 1, .rows = NULL, .row_step = 2, .count = 2}, 2},
-  {"a step of 0 for the factors", {.factors = product_factors, .factor_step = 0, .rows = product_rows, .row_step = 2, .count = 2}, 2},
-  {"a step of 0 for the rows", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 0, .count = 2}, 2},
-  {"a step of 0 for one row", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 0, .count = 1}, 2},
-  {"the largest number of rows", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 1, .count = SIZE_MAX}, 2},
-  {"a number of rows whose size wraps around", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 1, .count = (SIZE_MAX / sizeof(double)) + 2}, 2},
-  {"the largest step for the factors", {.factors = product_factors, .factor_step = SIZE_MAX, .rows = product_rows, .row_step = 2, .count = 2}, 2},
-  {"the largest step for the rows", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = SIZE_MAX, .count = 2}, 2},
-  {"a second factor right behind the largest size", {.factors = &product_factors[1], .factor_step = SIZE_MAX / sizeof(double), .rows = product_rows, .row_step = 2, .count = 2}, 2},
-  {"a second row that begins below the largest size, and ends behind it", {.factors = product_factors, .factor_step = 1, .rows = &product_rows[2], .row_step = (SIZE_MAX / sizeof(double)) - 1, .count = 2}, 2},
-  {"a step for the rows whose double wraps around to 0", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = (SIZE_MAX / 2) + 1, .count = 3}, 2},
-  {"the largest number of sums", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 2, .count = 2}, SIZE_MAX},
-  {"a number of sums whose size wraps around", {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 2, .count = 1}, (SIZE_MAX / sizeof(double)) + 1},
-};
-
-/**
- * Check what dense_add_products() refuses, and that the sums stay as they are.
- *
- * @return int
- *   How many checks failed.
- */
-static int check_products(void) {
-  double sums[2];
-  unit_test_mark_values(sums, 2, sizeof(double));
-  int failure_count = 0;
-  for (size_t i = 0; i < sizeof(refused_products) / sizeof(refused_products[0]); i++) {
-    const struct refused_products *test = &refused_products[i];
-    int status = dense_add_products(&test->products, sums, test->width);
-    size_t change_count = unit_test_count_changes(sums, 2, sizeof(double));
-    failure_count += unit_test_report("dense_add_products() refuses", status == 1 && change_count == 0, test->reason);
-  }
-  const struct dense_products products = {.factors = product_factors, .factor_step = 1, .rows = product_rows, .row_step = 2, .count = 2};
-  int status = dense_add_products(NULL, sums, 2);
-  size_t change_count = unit_test_count_changes(sums, 2, sizeof(double));
-  failure_count += unit_test_report("dense_add_products() refuses", status == 1 && change_count == 0, "no products");
-  status = dense_add_products(&products, NULL, 2);
-  return failure_count + unit_test_report("dense_add_products() refuses", status == 1, "no sums");
-}
-
-/**
- * Check that a single row can have the largest step: nothing stands one step behind it.
- *
- * @return int
- *   How many checks failed.
- */
-static int check_step_of_one_row(void) {
-  const struct dense_products products = {.factors = &product_factors[1], .factor_step = SIZE_MAX, .rows = product_rows, .row_step = SIZE_MAX, .count = 1};
-  double sums[] = {0.5, 0.25};
-  static const double expected[] = {10.5, 20.25};
-  int status = dense_add_products(&products, sums, 2);
-  int failure_count = unit_test_report("dense_add_products()", status == 0, "takes the largest step for a single row");
-  return failure_count + unit_test_array("the sums of a single row", sums, expected, 2, 0.0);
 }
 
 /**
@@ -482,13 +439,16 @@ static int check_missing_layer(void) {
 
 /** {@inheritdoc} */
 int run_refusal_unit_tests(void) {
-  int failure_count = check_forward_passes();
-  failure_count += check_incomplete_passes();
+  struct dense_layer *layer = create_test_layer(INPUTS, OUTPUTS, layer_weights, layer_bias);
+  if (layer == NULL) {
+    return EXIT_FAILURE;
+  }
+  int failure_count = check_forward_passes(layer);
+  failure_count += check_incomplete_passes(layer);
   failure_count += check_backward_rows();
-  failure_count += check_skipped_gradient();
+  failure_count += check_skipped_gradient(layer);
+  dense_layer_destroy(layer);
   failure_count += check_init();
-  failure_count += check_products();
-  failure_count += check_step_of_one_row();
   failure_count += check_missing_layer();
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

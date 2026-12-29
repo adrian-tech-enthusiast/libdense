@@ -3,8 +3,8 @@
  * @brief The forward pass: the output of a layer, for one row of inputs and for many.
  *
  * For a few rows, or for a narrow layer, it calculates one output after the other. For more, it
- * turns the weights block by block, so that products.c can calculate many sums side by side. Both
- * ways give the same bits.
+ * transposes the weights block by block, so that num_add_multiples() can calculate many sums side by
+ * side. way.c chooses.
  */
 
 #include <stddef.h>
@@ -12,20 +12,15 @@
 #include <num.h>
 #include "../include/dense.h"
 #include "layer.h"
-#include "products.h"
+#include "way.h"
 
 /**
- * The size of a block of weights, which is turned, so that the weights of one input stand
- * side by side. It is on the stack, 4 KB.
+ * The size of a block of weights, which is transposed: the weights of one input to all outputs of
+ * the block stand side by side then. The outputs are one block of num_add_multiples(). With these
+ * inputs, the block takes 4 KB on the stack.
  */
 #define BLOCK_INPUTS 32
-#define BLOCK_OUTPUTS 16
-
-/**
- * The fewest rows for which the turned weights are faster than one row after the other:
- * they are turned once for all rows.
- */
-#define MIN_BLOCK_ROWS 4
+#define BLOCK_OUTPUTS NUM_SUMS_PER_BLOCK
 
 /**
  * What one forward pass works on.
@@ -118,9 +113,9 @@ static void compute_each_row(const struct forward_pass *pass) {
 }
 
 /**
- * A block of a layer's weights, turned: one row for each input.
+ * A block of a layer's weights, transposed: one row for each input.
  */
-struct turned_weights {
+struct transposed_weights {
 
   /**
    * The block's first input.
@@ -172,15 +167,15 @@ static void start_with_bias(const struct forward_pass *pass) {
 }
 
 /**
- * Turn a block of the weights: the weights of one input to all outputs of the block then
- * stand side by side, as dense_internal_add_products() needs them.
+ * Transpose a block of the weights: the weights of one input to all outputs of the block then
+ * stand side by side, as num_add_multiples() needs them.
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
- * @param struct turned_weights *block
+ * @param struct transposed_weights *block
  *   The block. Its first input and its first output are set, and the rest is written here.
  */
-static void turn_weights(const struct dense_layer *layer, struct turned_weights *block) {
+static void transpose_weights(const struct dense_layer *layer, struct transposed_weights *block) {
   size_t in_features = (size_t)layer->in_features;
   size_t inputs_left = in_features - block->first_input;
   size_t outputs_left = (size_t)layer->out_features - block->first_output;
@@ -196,22 +191,22 @@ static void turn_weights(const struct dense_layer *layer, struct turned_weights 
 }
 
 /**
- * Add the products of a turned block with the inputs to the output of every row. A row's
+ * Add the products of a transposed block with the inputs to the output of every row. A row's
  * inputs are the factors of the block's rows.
  *
  * @param const struct forward_pass *pass
  *   The layer and the rows. The output has the sums so far.
- * @param const struct turned_weights *block
+ * @param const struct transposed_weights *block
  *   The block.
  */
-static void add_turned_weights(const struct forward_pass *pass, const struct turned_weights *block) {
+static void add_transposed_weights(const struct forward_pass *pass, const struct transposed_weights *block) {
   size_t in_features = (size_t)pass->layer->in_features;
   size_t out_features = (size_t)pass->layer->out_features;
-  struct dense_products products = {.factor_step = 1, .rows = block->values, .row_step = block->output_count, .count = block->input_count};
+  struct num_multiples multiples = {.factor_step = 1, .rows = block->values, .row_step = block->output_count, .row_count = block->input_count};
   for (size_t t = 0; t < pass->rows; t++) {
-    products.factors = &pass->input[(t * in_features) + block->first_input];
+    multiples.factors = &pass->input[(t * in_features) + block->first_input];
     double *sums = &pass->output[(t * out_features) + block->first_output];
-    dense_internal_add_products(&products, sums, block->output_count);
+    dense_internal_add_side_by_side(&multiples, sums, block->output_count);
   }
 }
 
@@ -223,15 +218,31 @@ static void add_turned_weights(const struct forward_pass *pass, const struct tur
  *   The layer and the rows. The output has the bias.
  */
 static void add_all_weights(const struct forward_pass *pass) {
-  struct turned_weights block;
+  struct transposed_weights block;
   for (size_t j = 0; j < (size_t)pass->layer->out_features; j += BLOCK_OUTPUTS) {
     for (size_t i = 0; i < (size_t)pass->layer->in_features; i += BLOCK_INPUTS) {
       block.first_output = j;
       block.first_input = i;
-      turn_weights(pass->layer, &block);
-      add_turned_weights(pass, &block);
+      transpose_weights(pass->layer, &block);
+      add_transposed_weights(pass, &block);
     }
   }
+}
+
+/**
+ * Compute the output of all rows, in the way that is the fastest for them.
+ *
+ * @param const struct forward_pass *pass
+ *   The layer and the rows.
+ */
+static void compute_rows(const struct forward_pass *pass) {
+  const struct dense_sums_shape shape = {.sum_count = (size_t)pass->layer->out_features, .product_count = (size_t)pass->layer->in_features, .transposed_row_count = pass->rows};
+  if (dense_internal_choose_way(&shape) != DENSE_WAY_SIDE_BY_SIDE) {
+    compute_each_row(pass);
+    return;
+  }
+  start_with_bias(pass);
+  add_all_weights(pass);
 }
 
 /** {@inheritdoc} */
@@ -246,12 +257,7 @@ int dense_layer_forward_rows(const struct dense_layer *layer, const double *inpu
   if (!is_output_apart(&pass)) {
     return 1;
   }
-  if (rows < MIN_BLOCK_ROWS || layer->out_features < DENSE_MIN_SUMS) {
-    compute_each_row(&pass);
-    return 0;
-  }
-  start_with_bias(&pass);
-  add_all_weights(&pass);
+  compute_rows(&pass);
   return 0;
 }
 

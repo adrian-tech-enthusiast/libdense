@@ -6,7 +6,6 @@
 #include <limits.h>
 #include <math.h>
 #include <stddef.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <test.h>
@@ -14,11 +13,6 @@
 #include "../src/layer.h"
 #include "layer_unit_tests.h"
 #include "test_layers.h"
-
-/**
- * How far a weight may be from the one that was calculated by hand.
- */
-#define TOLERANCE 1e-13
 
 /**
  * The room for the name of a check.
@@ -83,20 +77,71 @@ static int check_refused_shapes(void) {
 }
 
 /**
- * Check the shape of a new layer, its parameters, and how many rows it takes: a size_t can hold
- * the size of the longer ones, those of the input or of the output.
+ * A shape, and the largest number of rows that a layer with it takes.
+ */
+struct row_limit {
+
+  /**
+   * The number of inputs.
+   *
+   * @var size_t in_features.
+   */
+  size_t in_features;
+
+  /**
+   * The number of outputs.
+   *
+   * @var size_t out_features.
+   */
+  size_t out_features;
+
+  /**
+   * The largest number of rows.
+   *
+   * @var size_t most_rows.
+   */
+  size_t most_rows;
+};
+
+/**
+ * Check the largest number of rows: 2^64 bytes less one hold 2^61 values less one, and the rows of
+ * the input and those of the output have to fit into that.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_row_limits(void) {
+  static const struct row_limit limits[] = {
+    {1, 1, 2305843009213693951U},
+    {2, 3, 768614336404564650U},
+    {3, 2, 768614336404564650U},
+    {2147483647, 1, 1073741824U},
+    {1, 2147483647, 1073741824U},
+  };
+  int failure_count = 0;
+  for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
+    size_t most_rows = dense_internal_find_most_rows(limits[i].in_features, limits[i].out_features);
+    char name[NAME_SIZE];
+    (void)snprintf(name, sizeof(name), "%zu inputs, %zu outputs: %zu", limits[i].in_features, limits[i].out_features, limits[i].most_rows); // The room is enough for each number.
+    failure_count += unit_test_report("the largest number of rows", most_rows == limits[i].most_rows, name);
+  }
+  return failure_count;
+}
+
+/**
+ * Check the shape of a new layer, its parameters, and how many rows it takes.
  *
  * @param int in_features
  *   The number of inputs.
  * @param int out_features
  *   The number of outputs.
- * @param size_t longer
- *   The larger one of the two.
+ * @param size_t most_rows
+ *   The largest number of rows.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_new_layer(int in_features, int out_features, size_t longer) {
+static int check_new_layer(int in_features, int out_features, size_t most_rows) {
   struct dense_layer *layer = create_zero_layer(in_features, out_features);
   if (layer == NULL) {
     return 1;
@@ -111,7 +156,7 @@ static int check_new_layer(int in_features, int out_features, size_t longer) {
   (void)snprintf(name, sizeof(name), "a new layer with %d inputs and %d outputs", in_features, out_features); // The room is enough for each number.
   int failure_count = unit_test_report(name, given_inputs == in_features, "gives the number of its inputs");
   failure_count += unit_test_report(name, given_outputs == out_features, "gives the number of its outputs");
-  failure_count += unit_test_report(name, layer->most_rows == SIZE_MAX / sizeof(double) / longer, "knows how many rows it takes");
+  failure_count += unit_test_report(name, layer->most_rows == most_rows, "knows how many rows it takes");
   (void)snprintf(name, sizeof(name), "the weights of %d inputs and %d outputs", in_features, out_features); // The room is enough for each number.
   failure_count += unit_test_array(name, weights, zeros, weight_count, 0.0);
   (void)snprintf(name, sizeof(name), "the bias of %d inputs and %d outputs", in_features, out_features); // The room is enough for each number.
@@ -121,13 +166,14 @@ static int check_new_layer(int in_features, int out_features, size_t longer) {
 }
 
 /**
- * Four numbers that a generator gives, and the weights of a layer that has four of them. Each
- * number u becomes -bound + (u * 2 * bound).
+ * Four numbers that a generator gives. For the last three and 2 inputs, other forms of the formula,
+ * such as bound * (u * 2 - 1), round to another number.
  */
-static const double draws[] = {0.0, 0.25, 0.5, 0.75};
+static const double draws[] = {0.0, 0.15, 0.36, 0.52};
 
 /**
- * Check the first weights of a layer, and that its generator is asked once for each.
+ * Check the first weights of a layer, bit for bit, and that its generator is asked once for each. The
+ * header promises the formula -bound + u * 2 * bound for each number u, calculated from left to right.
  *
  * @param int in_features
  *   The number of inputs. The layer has 4 weights.
@@ -143,7 +189,11 @@ static int check_first_weights(int in_features, double bound) {
   if (layer == NULL) {
     return 1;
   }
-  const double expected[] = {-bound, -0.5 * bound, 0.0, 0.5 * bound};
+  double expected[4];
+  for (int i = 0; i < 4; i++) {
+    double width = draws[i] * 2.0 * bound;
+    expected[i] = -bound + width;
+  }
   static const double zeros[4] = {0.0};
   struct unit_test_planned_numbers planned = {.numbers = draws, .count = 4, .given_count = 0};
   int status = dense_layer_init(layer, unit_test_next_number, &planned);
@@ -152,7 +202,7 @@ static int check_first_weights(int in_features, double bound) {
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "the first weights of %d inputs and %d outputs", in_features, out_features); // The room is enough for each number.
   int failure_count = unit_test_report(name, status == 0 && planned.given_count == 4, "take one number each");
-  failure_count += unit_test_array(name, weights, expected, 4, TOLERANCE);
+  failure_count += unit_test_identical(name, weights, expected, 4);
   (void)snprintf(name, sizeof(name), "the bias beside the first weights of %d inputs", in_features); // The room is enough for each number.
   failure_count += unit_test_array(name, bias, zeros, (size_t)out_features, 0.0);
   dense_layer_destroy(layer);
@@ -190,13 +240,12 @@ static int check_same_numbers(void) {
 }
 
 /**
- * Check that a program can save the parameters of a layer that it only has as const, and
- * change them all the same: they are values of the layer, and no part of it.
+ * Check that the weights and the bias can be written, and that the passes use the new ones.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_const_layer(void) {
+static int check_new_parameters(void) {
   static const double weights[] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
   static const double bias[] = {7.0, 8.0, 9.0};
   static const double input[] = {1.0, 1.0};
@@ -205,17 +254,16 @@ static int check_const_layer(void) {
   if (layer == NULL) {
     return 1;
   }
-  const struct dense_layer *const_layer = layer;
-  double *layer_weights = dense_layer_weights(const_layer);
-  double *layer_bias = dense_layer_bias(const_layer);
-  int failure_count = unit_test_array("the weights of a const layer", layer_weights, weights, 6, 0.0);
-  failure_count += unit_test_array("the bias of a const layer", layer_bias, bias, 3, 0.0);
+  double *layer_weights = dense_layer_weights(layer);
+  double *layer_bias = dense_layer_bias(layer);
+  int failure_count = unit_test_array("the weights that a test wrote", layer_weights, weights, 6, 0.0);
+  failure_count += unit_test_array("the bias that a test wrote", layer_bias, bias, 3, 0.0);
   layer_weights[3] = 12.0;
   layer_bias[2] = 10.0;
   double output[3];
-  int status = dense_layer_forward(const_layer, input, output);
-  failure_count += unit_test_report("dense_layer_forward()", status == 0, "takes a const layer");
-  failure_count += unit_test_array("the output of a const layer with a new weight and a new bias", output, expected, 3, 0.0);
+  int status = dense_layer_forward(layer, input, output);
+  failure_count += unit_test_report("dense_layer_forward()", status == 0, "takes a layer with a new weight and a new bias");
+  failure_count += unit_test_array("the output with a new weight and a new bias", output, expected, 3, 0.0);
   dense_layer_destroy(layer);
   return failure_count;
 }
@@ -223,14 +271,15 @@ static int check_const_layer(void) {
 /** {@inheritdoc} */
 int run_layer_unit_tests(void) {
   int failure_count = check_refused_shapes();
-  failure_count += check_new_layer(2, 3, 3);
-  failure_count += check_new_layer(5, 4, 5);
+  failure_count += check_row_limits();
+  failure_count += check_new_layer(2, 3, 768614336404564650U);
+  failure_count += check_new_layer(5, 4, 461168601842738790U);
   double bound = 1.0 / sqrt(2.0);
   failure_count += check_first_weights(2, bound);
 
   // The outputs would give a range up to 1.
   failure_count += check_first_weights(4, 0.5);
   failure_count += check_same_numbers();
-  failure_count += check_const_layer();
+  failure_count += check_new_parameters();
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
