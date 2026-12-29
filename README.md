@@ -50,14 +50,14 @@ You need a C compiler, such as `gcc` or `clang`. This library comes first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.2.1](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.2.1) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.2.3](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.2.3) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
 
 The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program that
 uses libdense doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.8.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.8.0) or later | has the loops over arrays of numbers, and adds up the products of many rows |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.8.1](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.8.1) or later | has the loops over arrays of numbers, and adds up the products of many rows |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest) and
 [libprng](https://github.com/adrian-tech-enthusiast/libprng), and `.github/build.sh` fetches them.
@@ -66,12 +66,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdense/releases). These commands
-install version 3.1.2:
+install version 4.0.0:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v3.1.2
+   VERSION=v4.0.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libdense/releases/download/$VERSION/libdense.so -o /usr/local/lib/libdense.so
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libdense/$VERSION/include/dense.h -o /usr/local/include/dense.h
    ```
