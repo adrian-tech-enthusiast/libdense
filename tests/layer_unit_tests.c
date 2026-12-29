@@ -172,8 +172,9 @@ static int check_new_layer(int in_features, int out_features, size_t most_rows) 
 static const double draws[] = {0.0, 0.15, 0.36, 0.52};
 
 /**
- * Check the first weights of a layer, bit for bit, and that its generator is asked once for each. The
- * header promises the formula -bound + u * 2 * bound for each number u, calculated from left to right.
+ * Check the first weights of a layer, bit for bit, and that its generator is asked once for each.
+ * The header promises the formula -bound + u * 2 * bound for each number u, calculated from left to
+ * right.
  *
  * @param int in_features
  *   The number of inputs. The layer has 4 weights.

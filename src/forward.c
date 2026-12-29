@@ -3,8 +3,8 @@
  * @brief The forward pass: the output of a layer, for one row of inputs and for many.
  *
  * For a few rows, or for a narrow layer, it calculates one output after the other. For more, it
- * transposes the weights block by block, so that num_add_multiples() can calculate many sums side by
- * side. way.c chooses.
+ * transposes the weights block by block, so that num_add_multiples() can calculate many sums side
+ * by side. way.c chooses.
  */
 
 #include <stddef.h>

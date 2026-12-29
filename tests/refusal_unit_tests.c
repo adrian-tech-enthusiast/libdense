@@ -262,8 +262,8 @@ static int check_incomplete_passes(const struct dense_layer *layer) {
 }
 
 /**
- * Check a backward pass for numbers of rows that no pass can have, and for the largest one. The limit
- * is set by hand here.
+ * Check a backward pass for numbers of rows that no pass can have, and for the largest one. The
+ * limit is set by hand here.
  *
  * @return int
  *   How many checks failed.

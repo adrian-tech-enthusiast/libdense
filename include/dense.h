@@ -54,7 +54,8 @@
 struct dense_layer;
 
 /**
- * A generator of random numbers, for dense_layer_init(): each call gives the next number, in [0, 1).
+ * A generator of random numbers, for dense_layer_init(): each call gives the next number, in [0,
+ * 1).
  *
  * @param void *state
  *   The state of the generator, which the program owns.
@@ -243,7 +244,8 @@ int dense_layer_backward(const struct dense_layer *layer, const struct dense_bac
  * Each row's input vector goes through the layer as in dense_layer_forward(), with the same
  * results:
  *
- * Formula: output[t * out_features + j] = b_j + sum_i W[j * in_features + i] * input[t * in_features + i]
+ * Formula: output[t * out_features + j] = b_j + sum_i W[j * in_features + i] * input[t *
+ * in_features + i]
  *
  * The input block is rows x in_features and the output block is
  * rows x out_features, both row-major, the layer's dimensions.
@@ -270,8 +272,9 @@ int dense_layer_forward_rows(const struct dense_layer *layer, const double *inpu
  * are the sums over the rows, and each row has its own gradient of the input.
  *
  * Formula: d_bias_j = sum_t d_output[t * out_features + j]
- * Formula: d_weight[j * in_features + i] = sum_t d_output[t * out_features + j] * input[t * in_features + i]
- * Formula: d_input[t * in_features + i] = sum_j W[j * in_features + i] * d_output[t * out_features + j]
+ * Formula: d_weight[j * in_features + i] = sum_t d_output[t * out_features + j] * input[t *
+ * in_features + i] Formula: d_input[t * in_features + i] = sum_j W[j * in_features + i] *
+ * d_output[t * out_features + j]
  *
  * Each sum starts at 0.0 and adds its products one at a time, in the order of the rows or of
  * the outputs.
