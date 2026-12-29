@@ -16,17 +16,17 @@
 #include <num.h>
 
 /**
- * The fewest sums that are calculated side by side. For fewer, one sum after the other is up to four
- * times as fast, as long as each has at most about 30 products, as in a small layer.
+ * The fewest sums that are calculated side by side. For fewer, one sum after the other is up to
+ * four times as fast, as long as each has at most about 30 products, as in a small layer.
  *
  * The times beside the two limits come from gcc 15.2 with -O3, on an AMD Ryzen AI MAX+ 395.
  */
 #define DENSE_MIN_SUMS 8
 
 /**
- * The fewest rows of sums for which the values are transposed first, once for all rows. For a single
- * row, one sum after the other is up to twice as fast with up to 64 products each. For 2 or 3 rows
- * it takes up to a third less time with up to 16 products, and more time with many of them.
+ * The fewest rows of sums for which the values are transposed first, once for all rows. For a
+ * single row, one sum after the other is up to twice as fast with up to 64 products each. For 2 or
+ * 3 rows it takes up to a third less time with up to 16 products, and more time with many of them.
  */
 #define DENSE_MIN_TRANSPOSED_ROWS 4
 
@@ -95,8 +95,8 @@ enum dense_way dense_internal_choose_way(const struct dense_sums_shape *shape);
  * Add products to many sums side by side, with num_add_multiples().
  *
  * That function is large, and the compiler copies it into each function that calls it. This is the
- * only call: inside the loops of the backward pass, a small layer that trains with one row at a time
- * would take up to twice as long, although it doesn't use it.
+ * only call: inside the loops of the backward pass, a small layer that trains with one row at a
+ * time would take up to twice as long, although it doesn't use it.
  *
  * @param const struct num_multiples *multiples
  *   The rows of values and their factors.

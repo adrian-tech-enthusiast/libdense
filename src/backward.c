@@ -65,8 +65,8 @@ static int are_gradients_apart(const struct dense_layer *layer, const struct den
 /**
  * Write the products of a single row with its factor: the sums when there is nothing to add up.
  *
- * num_fill() and num_add_multiple() would do the same. But they write each sum twice, and take up to
- * twice the time.
+ * num_fill() and num_add_multiple() would do the same. But they write each sum twice, and take up
+ * to twice the time.
  *
  * @param const struct num_multiples *multiples
  *   The row and its factor.
@@ -139,7 +139,8 @@ static inline void write_sums(enum dense_way way, const struct num_multiples *mu
  * Write the gradient of the weights: the sum over the rows of the outer product of the
  * output gradient with the input, row-major like the weights.
  *
- * Formula: d_weight[j * in_features + i] = sum_t d_output[t * out_features + j] * input[t * in_features + i]
+ * Formula: d_weight[j * in_features + i] = sum_t d_output[t * out_features + j] * input[t *
+ * in_features + i]
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
@@ -187,7 +188,8 @@ static void write_bias_gradient(const struct dense_layer *layer, const struct de
  * weight's column for that input feature, dotted with the row's output
  * gradient.
  *
- * Formula: d_input[t * in_features + i] = sum_j W[j * in_features + i] * d_output[t * out_features + j]
+ * Formula: d_input[t * in_features + i] = sum_j W[j * in_features + i] * d_output[t * out_features
+ * + j]
  *
  * @param const struct dense_layer *layer
  *   The dense layer.
