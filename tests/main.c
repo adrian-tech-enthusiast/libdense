@@ -14,6 +14,8 @@
 #include "rows_unit_tests.h"
 #include "shared_memory_unit_tests.h"
 #include "special_number_unit_tests.h"
+#include "thread_unit_tests.h"
+#include "way_unit_tests.h"
 
 /**
  * Run every group. A group that leaves a block of memory or an open file fails.
@@ -32,6 +34,8 @@ int main(void) {
     {"numbers that were calculated by hand", run_known_answer_unit_tests},
     {"finite differences", run_difference_unit_tests},
     {"several sums at once", run_rows_unit_tests},
+    {"the choice of a way", run_way_unit_tests},
+    {"several threads", run_thread_unit_tests},
     {"zeros, NaN and infinities", run_special_number_unit_tests},
     {"what the functions refuse", run_refusal_unit_tests},
     {"arrays that share memory", run_shared_memory_unit_tests},

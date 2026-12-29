@@ -2,8 +2,8 @@
  * @file backward.c
  * @brief The backward pass: the gradients of a layer, for one row of inputs and for many.
  *
- * The gradients of the weights and of the input are sums of products. write_sums() chooses how
- * they are calculated, and each way gives the same bits.
+ * The gradients of the weights and of the input are sums of products. way.c chooses how they are
+ * calculated, and write_sums() does it.
  */
 
 #include <stddef.h>
@@ -11,7 +11,7 @@
 #include <num.h>
 #include "../include/dense.h"
 #include "layer.h"
-#include "products.h"
+#include "way.h"
 
 /**
  * Tell whether a pass has all arrays that it needs. The gradient of the input may be left
@@ -65,25 +65,28 @@ static int are_gradients_apart(const struct dense_layer *layer, const struct den
 /**
  * Write the products of a single row with its factor: the sums when there is nothing to add up.
  *
- * @param const struct dense_products *products
+ * num_fill() and num_add_multiple() would do the same. But they write each sum twice, and take up to
+ * twice the time.
+ *
+ * @param const struct num_multiples *multiples
  *   The row and its factor.
  * @param double *sums
  *   The place for the products.
- * @param size_t width
+ * @param size_t count
  *   The number of products.
  */
-static inline void write_single_row(const struct dense_products *products, double *sums, size_t width) {
-  double factor = products->factors[0];
-  for (size_t i = 0; i < width; i++) {
+static inline void write_single_products(const struct num_multiples *multiples, double *sums, size_t count) {
+  double factor = multiples->factors[0];
+  for (size_t i = 0; i < count; i++) {
     // A sum starts at 0.0, so a product of -0.0 gives 0.0 here too.
-    sums[i] = 0.0 + (factor * products->rows[i]);
+    sums[i] = 0.0 + (factor * multiples->rows[i]);
   }
 }
 
 /**
  * Add up the products of one column, one after the other, from 0.0 on.
  *
- * @param const struct dense_products *products
+ * @param const struct num_multiples *multiples
  *   The rows and their factors.
  * @param size_t column
  *   The place of the column in the rows.
@@ -91,11 +94,11 @@ static inline void write_single_row(const struct dense_products *products, doubl
  * @return double
  *   The sum.
  */
-static inline double sum_column(const struct dense_products *products, size_t column) {
+static inline double sum_column(const struct num_multiples *multiples, size_t column) {
   double sum = 0.0;
-  for (size_t r = 0; r < products->count; r++) {
-    double factor = products->factors[r * products->factor_step];
-    double value = products->rows[(r * products->row_step) + column];
+  for (size_t r = 0; r < multiples->row_count; r++) {
+    double factor = multiples->factors[r * multiples->factor_step];
+    double value = multiples->rows[(r * multiples->row_step) + column];
     sum = sum + (factor * value);
   }
   return sum;
@@ -105,28 +108,31 @@ static inline double sum_column(const struct dense_products *products, size_t co
  * Write the sums of the products of the rows with their factors. Each sum starts at 0.0 and
  * adds the rows in order, so the caller needn't set the sums to 0.
  *
- * @param const struct dense_products *products
+ * @param enum dense_way way
+ *   The way for this number of rows and of sums.
+ * @param const struct num_multiples *multiples
  *   The rows and their factors.
  * @param double *sums
  *   The place for the sums.
- * @param size_t width
+ * @param size_t count
  *   The number of sums.
  */
-static inline void write_sums(const struct dense_products *products, double *sums, size_t width) {
-  // The usual case of a program that trains with one row at a time. The way through the blocks
-  // would take about twice the time for it.
-  if (products->count == 1) {
-    write_single_row(products, sums, width);
-    return;
+static inline void write_sums(enum dense_way way, const struct num_multiples *multiples, double *sums, size_t count) {
+  switch (way) {
+    case DENSE_WAY_SINGLE_PRODUCTS:
+      write_single_products(multiples, sums, count);
+      break;
+    case DENSE_WAY_SIDE_BY_SIDE:
+      num_fill(0.0, sums, count);
+      dense_internal_add_side_by_side(multiples, sums, count);
+      break;
+    case DENSE_WAY_ONE_BY_ONE:
+    default:
+      for (size_t i = 0; i < count; i++) {
+        sums[i] = sum_column(multiples, i);
+      }
+      break;
   }
-  if (width < DENSE_MIN_SUMS) {
-    for (size_t i = 0; i < width; i++) {
-      sums[i] = sum_column(products, i);
-    }
-    return;
-  }
-  num_fill(0.0, sums, width);
-  dense_internal_add_products(products, sums, width);
 }
 
 /**
@@ -145,11 +151,13 @@ static inline void write_sums(const struct dense_products *products, double *sum
 static void write_weight_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
   size_t in_features = (size_t)layer->in_features;
   size_t out_features = (size_t)layer->out_features;
-  struct dense_products products = {.factor_step = out_features, .rows = pass->input, .row_step = in_features, .count = rows};
+  const struct dense_sums_shape shape = {.sum_count = in_features, .product_count = rows, .transposed_row_count = 0};
+  enum dense_way way = dense_internal_choose_way(&shape);
+  struct num_multiples multiples = {.factor_step = out_features, .rows = pass->input, .row_step = in_features, .row_count = rows};
   for (size_t j = 0; j < out_features; j++) {
     // The gradients of output j, one per row, are the factors of the input's rows.
-    products.factors = &pass->d_output[j];
-    write_sums(&products, &pass->d_weight[j * in_features], in_features);
+    multiples.factors = &pass->d_output[j];
+    write_sums(way, &multiples, &pass->d_weight[j * in_features], in_features);
   }
 }
 
@@ -191,11 +199,13 @@ static void write_bias_gradient(const struct dense_layer *layer, const struct de
 static void write_input_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
   size_t in_features = (size_t)layer->in_features;
   size_t out_features = (size_t)layer->out_features;
-  struct dense_products products = {.factor_step = 1, .rows = layer->weights, .row_step = in_features, .count = out_features};
+  const struct dense_sums_shape shape = {.sum_count = in_features, .product_count = out_features, .transposed_row_count = 0};
+  enum dense_way way = dense_internal_choose_way(&shape);
+  struct num_multiples multiples = {.factor_step = 1, .rows = layer->weights, .row_step = in_features, .row_count = out_features};
   for (size_t t = 0; t < rows; t++) {
     // The row's output gradients are the factors of the weights' rows, one per output.
-    products.factors = &pass->d_output[t * out_features];
-    write_sums(&products, &pass->d_input[t * in_features], in_features);
+    multiples.factors = &pass->d_output[t * out_features];
+    write_sums(way, &multiples, &pass->d_input[t * in_features], in_features);
   }
 }
 
