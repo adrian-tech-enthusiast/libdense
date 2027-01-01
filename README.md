@@ -19,6 +19,8 @@ gradients follow the paper on back-propagation by
   gradients of the weights and the bias are summed over the rows. Both passes calculate several sums
   at once, and each sum still adds its products in the order of the formula. So a row gives the same
   bits alone and beside others.
+- **A batch in several calls:** `dense_layer_add_backward()` adds its rows to the gradient that is
+  there. The sums have the same bits as in one call.
 - **One list for a training:** the layer has the gradient of its weights and of its bias itself, and
   `dense_layer_list_parameters()` lists each array with its name, its gradient and its size. An
   optimizer needs nothing else of the layer.
@@ -56,7 +58,7 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.0.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
 | [libparameter](https://github.com/adrian-tech-enthusiast/libparameter#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/libparameter/releases/tag/v1.0.0) or later | makes the list of the parameters, and has the functions for it |
 | [libprng](https://github.com/adrian-tech-enthusiast/libprng#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/libprng/releases/tag/v4.0.0) or later | draws the first weights between two limits from the numbers of your generator |
 
@@ -65,7 +67,7 @@ uses libdense doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.0.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.0.0) or later | has the loops over arrays of numbers, and adds up the products of many rows |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.0) or later | has the loops over arrays of numbers, and adds up the products of many rows |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
 `.github/build.sh` fetches it.
@@ -74,12 +76,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdense/releases). These commands
-install version 5.0.0:
+install version 5.1.0:
 
 1. Download the library and its two headers:
 
    ```bash
-   VERSION=v5.0.0
+   VERSION=v5.1.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libdense/releases/download/$VERSION/libdense.so.5 -o /usr/local/lib/libdense.so.5
    sudo ln -sf libdense.so.5 /usr/local/lib/libdense.so
    for header in dense dense_status_codes; do
@@ -237,6 +239,18 @@ Save an example as `my_program.c`, and link it with the libraries:
 gcc -o my_program my_program.c -ldense -lparameter -lprng -lallocator -lm
 ```
 
+### A batch in several calls
+
+`dense_layer_backward()` writes a new gradient, so nobody has to clear the old one. When a batch
+comes in several calls, the first rows go through it too. `dense_layer_add_backward()` takes each of
+the later ones, and adds them to the gradient. The step against the gradient comes after the last
+call.
+
+A program that doesn't know which call is the first lets `dense_layer_add_backward()` take all of
+them. Before the batch, it sets the gradient to 0 with `parameter_clear_gradient()` of libparameter,
+which takes the list of the layer. Without that, the gradient of the batch before is still there.
+The gradient of a new layer is 0 already.
+
 ## API
 
 Each function is described in [`include/dense.h`](include/dense.h).
@@ -249,6 +263,7 @@ Each function is described in [`include/dense.h`](include/dense.h).
 | `enum dense_status dense_layer_reset(struct dense_layer *layer)` | sets the weights, the bias and the gradient to 0, as in a new layer |
 | `enum dense_status dense_layer_forward(const struct dense_layer *layer, const struct dense_forward_pass *pass)` | the forward pass `y = W x + b` for each row |
 | `enum dense_status dense_layer_backward(struct dense_layer *layer, const struct dense_backward_pass *pass)` | the gradient of the input for each row, and the gradients of the weights and the bias, summed over the rows, which the layer keeps |
+| `enum dense_status dense_layer_add_backward(struct dense_layer *layer, const struct dense_backward_pass *pass)` | the same, but the gradients of the weights and the bias are added to those of the calls before |
 | `size_t dense_layer_list_parameters(struct dense_layer *layer, struct parameter_block *blocks_out, size_t room)` | lists the two blocks of a layer, `weight` and `bias`, each with its gradient. This is the way to change them |
 | `struct dense_shape dense_layer_shape(const struct dense_layer *layer)` | the shape of a layer |
 | `const double* dense_layer_weights(const struct dense_layer *layer)` | the weights, to read them: `out_features` rows of `in_features` |
@@ -297,7 +312,7 @@ This is the way of `dense_layer_forward()`:
 
 The backward pass has its values where it needs them, so it transposes nothing. It calculates 8 or
 more sums side by side, and fewer one after the other. For a single row there is nothing to add up:
-each gradient is one product.
+each gradient is one product. `dense_layer_add_backward()` adds every number of rows side by side.
 
 ## Upgrading
 

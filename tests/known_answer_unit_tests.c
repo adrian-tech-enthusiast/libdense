@@ -186,6 +186,33 @@ static size_t check_backward(struct dense_layer *layer, size_t row_count, const 
 }
 
 /**
+ * Check the two rows in two calls: the first one writes its gradient over what is there, and the
+ * second one adds to it. So the sums are those of both rows, and each row has its own d_input.
+ *
+ * @param struct dense_layer *layer
+ *   The layer.
+ *
+ * @return size_t
+ *   How many checks failed.
+ */
+static size_t check_added_row(struct dense_layer *layer) {
+  struct unit_test_tolerance tolerance = unit_test_within(TOLERANCE);
+  struct layer_arrays arrays = find_arrays(layer);
+  double d_input[2 * INPUTS];
+  fill_with_old_value(d_input, 2 * INPUTS);
+  fill_with_old_value(arrays.d_weight, OUTPUTS * INPUTS);
+  fill_with_old_value(arrays.d_bias, OUTPUTS);
+  const struct dense_backward_pass first = {.input = input, .d_output = d_output, .d_input = d_input, .row_count = 1};
+  const struct dense_backward_pass second = {.input = &input[INPUTS], .d_output = &d_output[OUTPUTS], .d_input = &d_input[INPUTS], .row_count = 1};
+  enum dense_status first_status = dense_layer_backward(layer, &first);
+  enum dense_status second_status = dense_layer_add_backward(layer, &second);
+  size_t failure_count = unit_test_report("dense_layer_add_backward()", "takes a second row", first_status == DENSE_OK && second_status == DENSE_OK);
+  failure_count += unit_test_close_array("the gradient of the input, for a second row that is added", tolerance, d_input, two_rows.d_input, 2 * INPUTS);
+  failure_count += unit_test_close_array("the gradient of the weights, for a second row that is added", tolerance, arrays.d_weight, two_rows.d_weight, OUTPUTS * INPUTS);
+  return failure_count + unit_test_close_array("the gradient of the bias, for a second row that is added", tolerance, arrays.d_bias, two_rows.d_bias, OUTPUTS);
+}
+
+/**
  * Check the smallest layer, with one input and one output.
  *
  * @return size_t
@@ -217,6 +244,7 @@ size_t run_known_answer_unit_tests(void) {
   size_t failure_count = check_forward(layer);
   failure_count += check_backward(layer, 1, &one_row);
   failure_count += check_backward(layer, 2, &two_rows);
+  failure_count += check_added_row(layer);
   dense_layer_destroy(&layer);
   failure_count += check_smallest_layer();
   return failure_count;
