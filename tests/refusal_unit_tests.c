@@ -344,7 +344,7 @@ struct draw_case {
   double draw;
 
   /**
-   * 1 when it is in [0, 1); otherwise 0.
+   * True when it is in [0, 1); otherwise false.
    *
    * @var bool is_allowed.
    */
