@@ -26,6 +26,7 @@
 #include <allocator.h>
 #include <num.h>
 #include <parameter.h>
+#include <prng.h>
 #include "../include/dense.h"
 #include "layer.h"
 
@@ -149,41 +150,15 @@ enum dense_status dense_layer_reset(struct dense_layer *layer) {
   return DENSE_OK;
 }
 
-/**
- * Draw every weight uniform in [-bound, bound], where bound is one over the square root of the
- * number of inputs: Glorot and Bengio, formula 1.
- *
- * @param struct dense_layer *layer
- *   The layer.
- * @param dense_uniform_function uniform
- *   The generator of the program.
- * @param void *context
- *   What the generator gets.
- *
- * @return bool
- *   true when every weight is drawn; false when the generator gives a number outside of [0, 1).
- *   The weights before it are drawn then.
- */
-static bool draw_weights(struct dense_layer *layer, dense_uniform_function uniform, void *context) {
-  double bound = 1.0 / sqrt((double)layer->shape.in_features);
-  for (size_t i = 0; i < layer->weight_count; i++) {
-    double draw = uniform(context);
-    if (!num_is_probability_below_one(draw)) {
-      return false;
-    }
-    layer->weights[i] = -bound + (draw * 2.0 * bound);
-  }
-  return true;
-}
-
 /** {@inheritdoc} */
-enum dense_status dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *context) {
+enum dense_status dense_layer_init(struct dense_layer *layer, prng_uniform_function uniform, void *context) {
   if (layer == NULL || uniform == NULL) {
     return DENSE_BAD_ARGUMENT;
   }
   clear_layer(layer);
-  bool are_drawn = draw_weights(layer, uniform, context);
-  if (!are_drawn) {
+  double bound = 1.0 / sqrt((double)layer->shape.in_features);
+  enum prng_status status = prng_fill_between(uniform, context, -bound, bound, layer->weights, layer->weight_count);
+  if (status != PRNG_OK) {
     // No layer is left with a part of its weights drawn.
     num_clear(layer->weights, layer->weight_count);
     return DENSE_CALLBACK_FAILED;

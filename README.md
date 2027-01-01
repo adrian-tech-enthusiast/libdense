@@ -58,6 +58,7 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 |---|---|---|
 | [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | 4.0.0 or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
 | [libparameter](https://github.com/adrian-tech-enthusiast/libparameter#installation) | 1.0.0 or later | makes the list of the parameters, and has the functions for it |
+| [libprng](https://github.com/adrian-tech-enthusiast/libprng#installation) | 4.0.0 or later | draws the first weights between two limits from the numbers of your generator |
 
 The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program that
 uses libdense doesn't need it:
@@ -66,8 +67,8 @@ uses libdense doesn't need it:
 |---|---|---|
 | [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | 2.0.0 or later | has the loops over arrays of numbers, and adds up the products of many rows |
 
-Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest) and
-[libprng](https://github.com/adrian-tech-enthusiast/libprng), and `.github/build.sh` fetches them.
+Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
+`.github/build.sh` fetches it.
 
 ## Installation
 
@@ -97,7 +98,7 @@ To put the library into your program instead, link `libdense.a` from the same re
 libraries that it needs after it:
 
 ```bash
-gcc -o my_program my_program.c libdense.a libparameter.a liballocator.a -lm
+gcc -o my_program my_program.c libdense.a libparameter.a libprng.a liballocator.a -lm
 ```
 
 To build the library yourself, clone the repository, run `.github/build.sh`, and then
@@ -112,28 +113,18 @@ instruction set of a 64-bit x86 machine. Without this option, the last digits ca
 It makes a layer, draws its weights, and runs one row through it:
 
 ```c
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <dense.h>
-
-/**
- * Give the next number in [0, 1). The same start gives the same numbers on every machine.
- */
-static double draw_uniform(void *context) {
-  uint64_t *place = context;
-  *place = (*place * 6364136223846793005U) + 1442695040888963407U;
-  uint64_t high_bits = *place >> 11;
-  return (double)high_bits / 9007199254740992.0;
-}
+#include <prng.h>
 
 int main(void) {
   const struct dense_shape shape = {.in_features = 2, .out_features = 2};
   struct dense_layer *layer = NULL;
   enum dense_status status = dense_layer_create(&shape, &layer);
-  uint64_t place = 42;
+  struct prng prng = prng_start(42);
   if (status == DENSE_OK) {
-    status = dense_layer_init(layer, draw_uniform, &place);
+    status = dense_layer_init(layer, prng_uniform, &prng);
   }
   const double input[] = {1.0, 2.0};
   double output[2];
@@ -155,7 +146,7 @@ int main(void) {
 It prints:
 
 ```text
-output: -0.680014 0.245556
+output: -0.930802 1.455833
 ```
 
 ### Training a layer
@@ -243,7 +234,7 @@ y = 2.0000 * x0 + -1.0000 * x1 + 0.5000
 Save an example as `my_program.c`, and link it with the libraries:
 
 ```bash
-gcc -o my_program my_program.c -ldense -lparameter -lallocator -lm
+gcc -o my_program my_program.c -ldense -lparameter -lprng -lallocator -lm
 ```
 
 ## API
@@ -254,7 +245,7 @@ Each function is described in [`include/dense.h`](include/dense.h).
 |---|---|
 | `enum dense_status dense_layer_create(const struct dense_shape *shape, struct dense_layer **layer_out)` | creates a layer whose weights, bias and gradient are 0 |
 | `void dense_layer_destroy(struct dense_layer **layer)` | frees a layer, and sets your pointer to `NULL` |
-| `enum dense_status dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *context)` | draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features)]` from your generator, and sets the bias and the gradient to 0 |
+| `enum dense_status dense_layer_init(struct dense_layer *layer, prng_uniform_function uniform, void *context)` | draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features))` from your generator, and sets the bias and the gradient to 0 |
 | `enum dense_status dense_layer_reset(struct dense_layer *layer)` | sets the weights, the bias and the gradient to 0, as in a new layer |
 | `enum dense_status dense_layer_forward(const struct dense_layer *layer, const struct dense_forward_pass *pass)` | the forward pass `y = W x + b` for each row |
 | `enum dense_status dense_layer_backward(struct dense_layer *layer, const struct dense_backward_pass *pass)` | the gradient of the input for each row, and the gradients of the weights and the bias, summed over the rows, which the layer keeps |
