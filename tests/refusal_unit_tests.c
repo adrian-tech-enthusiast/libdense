@@ -259,6 +259,33 @@ static size_t check_backward_rows(void) {
 }
 
 /**
+ * Check that a refused pass that adds leaves the gradient as it is, for each place where a pass can
+ * be refused.
+ *
+ * @return size_t
+ *   How many checks failed.
+ */
+static size_t check_refused_additions(void) {
+  double d_input[ARRAY_ROWS * INPUTS];
+  struct dense_backward_pass pass = start_pass(d_input);
+  enum dense_status status = dense_layer_add_backward(NULL, &pass);
+  size_t failure_count = check_refused_pass("to add to no layer", status == DENSE_BAD_ARGUMENT, d_input);
+  status = dense_layer_add_backward(&layer_set_by_hand, NULL);
+  failure_count += check_refused_pass("to add no arrays", status == DENSE_BAD_ARGUMENT, d_input);
+  pass.d_output = NULL;
+  status = dense_layer_add_backward(&layer_set_by_hand, &pass);
+  failure_count += check_refused_pass("to add without a gradient of the output", status == DENSE_BAD_ARGUMENT, d_input);
+  pass.d_output = rows_d_output;
+  pass.row_count = ROWS_SET_BY_HAND + 1;
+  status = dense_layer_add_backward(&layer_set_by_hand, &pass);
+  failure_count += check_refused_pass("to add too many rows", status == DENSE_TOO_LARGE, d_input);
+  pass.row_count = 1;
+  pass.d_output = layer_d_bias;
+  status = dense_layer_add_backward(&layer_set_by_hand, &pass);
+  return failure_count + check_refused_pass("to add the gradient of the bias to itself", status == DENSE_BAD_ARGUMENT, d_input);
+}
+
+/**
  * Check which status an array gives that is one of the layer's weights too.
  * shared_memory_unit_tests.c tries every place for each array.
  *
@@ -453,6 +480,7 @@ size_t run_refusal_unit_tests(void) {
   failure_count += check_incomplete_passes();
   failure_count += check_backward_rows();
   failure_count += check_skipped_gradient();
+  failure_count += check_refused_additions();
   failure_count += check_shared_weights();
   failure_count += check_init();
   failure_count += check_missing_layer();

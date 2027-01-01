@@ -272,11 +272,37 @@ struct dense_backward_pass {
  *   DENSE_OK, DENSE_BAD_ARGUMENT, or DENSE_TOO_LARGE for a number of rows. After a refusal, the
  *   gradient of the layer is as it was.
  *
+ * @see dense_layer_add_backward()
  * @see dense_layer_forward()
  * @see https://doi.org/10.1038/323533a0
  *   Rumelhart, Hinton and Williams, 1986, formulas 6 and 7.
  */
 enum dense_status dense_layer_backward(struct dense_layer *layer, const struct dense_backward_pass *pass);
+
+/**
+ * Do what dense_layer_backward() does, but add to the gradient of the weights and of the bias that
+ * is there, in place of writing a new one.
+ *
+ * It is for a batch whose rows come in several calls: dense_layer_backward() takes the first rows,
+ * and this function each of the later ones. Or this function takes all of them, and
+ * parameter_clear_gradient() of libparameter sets the gradient to 0 before. In a new layer it is 0
+ * already.
+ *
+ * Each sum starts at the number that is there. So a batch in several calls gives the same bits as
+ * in one, when its rows come in the same order. d_input is written, because each call has rows of
+ * its own.
+ *
+ * @param struct dense_layer *layer
+ *   The layer, which receives the gradient of its parameters.
+ * @param const struct dense_backward_pass *pass
+ *   The arrays.
+ *
+ * @return enum dense_status
+ *   What dense_layer_backward() gives. After a refusal, the gradient of the layer is as it was.
+ *
+ * @see dense_layer_backward()
+ */
+enum dense_status dense_layer_add_backward(struct dense_layer *layer, const struct dense_backward_pass *pass);
 
 /**
  * List the parameters of a layer, each with its gradient: "weight", which takes the weight decay,
