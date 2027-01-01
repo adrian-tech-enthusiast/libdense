@@ -15,95 +15,96 @@
 
 /**
  * @file layer.h
- * @brief What a layer holds, and what the other files ask about its size.
+ * @brief What a layer consists of, how many rows it takes, and which parameters it has.
  *
- * Only the library itself sees it.
+ * Only the library itself and its tests see it.
  */
 
 #ifndef LAYER_H
 #define LAYER_H
 
 #include <stddef.h>
+#include <parameter.h>
 #include "../include/dense.h"
 
 /**
- * A dense layer.
+ * A layer. It owns its four arrays.
  */
 struct dense_layer {
 
   /**
-   * The number of input features.
+   * The two sizes, both at least 1.
    *
-   * @var int in_features.
+   * @var struct dense_shape shape.
    */
-  int in_features;
+  struct dense_shape shape;
 
   /**
-   * The number of output features.
+   * How many weights there are: in_features * out_features.
    *
-   * @var int out_features.
+   * @var size_t weight_count.
    */
-  int out_features;
+  size_t weight_count;
 
   /**
-   * The largest number of rows for one pass, from dense_internal_find_most_rows(). It is kept,
-   * because a division in each call would take longer than a small pass.
+   * The largest number of rows for one pass. It is kept, because a division in each call would take
+   * longer than a small pass.
    *
    * @var size_t most_rows.
    */
   size_t most_rows;
 
   /**
-   * The weights, out_features x in_features, row-major.
+   * The weights, out_features rows with in_features numbers each.
    *
    * @var double *weights.
    */
   double *weights;
 
   /**
-   * The bias, one value per output feature.
+   * The bias, one number for each output.
    *
    * @var double *bias.
    */
   double *bias;
+
+  /**
+   * The gradient of the weights, in the order of the weights.
+   *
+   * @var double *weight_gradient.
+   */
+  double *weight_gradient;
+
+  /**
+   * The gradient of the bias.
+   *
+   * @var double *bias_gradient.
+   */
+  double *bias_gradient;
 };
 
 /**
- * Find the largest number of rows that a layer takes in one pass: a size_t can hold the size of
- * their inputs and of their outputs.
- *
- * @param size_t in_features
- *   The number of input features, at least 1.
- * @param size_t out_features
- *   The number of output features, at least 1.
- *
- * @return size_t
- *   The largest number of rows.
- */
-size_t dense_internal_find_most_rows(size_t in_features, size_t out_features);
-
-/**
- * Tell whether a pass over this number of rows is possible.
+ * Tell whether a pass can have so many rows.
  *
  * @param const struct dense_layer *layer
- *   The dense layer.
- * @param int rows
+ *   The layer.
+ * @param size_t row_count
  *   The number of rows.
  *
- * @return int
- *   1 when it is from 1 to the largest number of the layer; otherwise 0.
+ * @return enum dense_status
+ *   DENSE_OK, DENSE_BAD_ARGUMENT for no row, or DENSE_TOO_LARGE.
  */
-int dense_internal_can_take_rows(const struct dense_layer *layer, int rows);
+enum dense_status dense_internal_check_rows(const struct dense_layer *layer, size_t row_count);
 
 /**
- * Count the weights of a layer.
+ * Add the parameters of a layer to a list. The test of the library gives this function to
+ * parameter_check_collection().
  *
- * @param const struct dense_layer *layer
- *   The dense layer.
- *
- * @return size_t
- *   One weight for each pair of an input and an output.
+ * @param struct parameter_collector *collector
+ *   Receives the two blocks.
+ * @param void *context
+ *   The layer.
  */
-size_t dense_internal_weight_count(const struct dense_layer *layer);
+void dense_internal_collect_parameters(struct parameter_collector *collector, void *context);
 
 #endif // LAYER_H

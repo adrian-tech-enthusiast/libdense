@@ -15,342 +15,329 @@
 
 /**
  * @file dense.h
- * @brief The fully connected layer of neural networks: its output, and the
- * gradients for training.
+ * @brief The fully connected layer of neural networks: its output, and the gradients for training.
  *
- * A program creates a layer, gives it its first weights, and lets rows of values go through it:
- * forward for the output, and backward for the gradients. It changes the weights by them itself.
+ * A program creates a layer, gives it its first weights, and lets rows of numbers go through it:
+ * forward for the output, and backward for the gradients:
  *
- * The range of the first weights is formula 1 of Glorot and Bengio. The output
- * and the gradients are formulas 1, 6 and 7 of Rumelhart, Hinton and Williams.
- * Each function names its own.
+ *   struct dense_shape shape = {.in_features = 3, .out_features = 2};
+ *   struct dense_layer *layer = NULL;
+ *   enum dense_status status = dense_layer_create(&shape, &layer);
+ *   ...
+ *   struct dense_forward_pass forward = {.input = input, .output = output, .row_count = 4};
+ *   status = dense_layer_forward(layer, &forward);
+ *   ...
+ *   struct dense_backward_pass backward = {.input = input, .d_output = d_output, .row_count = 4};
+ *   status = dense_layer_backward(layer, &backward);
+ *   ...
+ *   dense_layer_destroy(&layer);
  *
- * A function that returns a status gives 0 when it did its work, and 1 when it refuses the
- * call: a pointer is NULL where one is needed, a number of rows is below 1 or so large that a
- * size_t can't hold the size of an array, or an array that the call writes shares memory with
- * another array of the call or with the layer. It writes nothing then. Only dense_layer_init()
- * differs: it writes zeros when it refuses a number of its generator.
+ * The layer has the gradient of its weights and of its bias itself. dense_layer_list_parameters()
+ * lists the parameters with their gradients, and an optimizer changes the ones by the others.
  *
- * Several threads can use one layer at the same time, each with its own arrays, as long as
- * nobody calls dense_layer_init() or writes a weight: the passes only read the layer.
+ * The range of the first weights is formula 1 of Glorot and Bengio. The output and the gradients
+ * are formulas 1, 6 and 7 of Rumelhart, Hinton and Williams. Each function names its own.
  *
  * NaN and the infinities go through the passes by the rules of the numbers, and the status is
- * 0. A weight of 0 and an input of infinity give NaN. So a program that has to notice them
+ * DENSE_OK. A weight of 0 and an input of infinity give NaN. So a program that has to notice them
  * looks at the results.
  *
+ * Several threads can send rows forward through one layer at the same time, each with its own
+ * arrays. Every function that takes a layer without const changes it: one thread at a time then,
+ * and no other one that uses the layer. Two threads that train need two layers.
+ *
  * @see https://proceedings.mlr.press/v9/glorot10a.html
- *   Glorot, X. and Bengio, Y. (2010). Understanding the difficulty of training
- *   deep feedforward neural networks. Proceedings of Machine Learning Research,
- *   9, 249-256.
+ *   Glorot, X. and Bengio, Y. (2010). Understanding the difficulty of training deep feedforward
+ *   neural networks. Proceedings of Machine Learning Research, 9, 249-256.
  * @see https://doi.org/10.1038/323533a0
- *   Rumelhart, D. E., Hinton, G. E. and Williams, R. J. (1986). Learning
- *   representations by back-propagating errors. Nature, 323, 533-536.
+ *   Rumelhart, D. E., Hinton, G. E. and Williams, R. J. (1986). Learning representations by
+ *   back-propagating errors. Nature, 323, 533-536.
  */
 
 #ifndef DENSE_H
 #define DENSE_H
 
+#include <stddef.h>
+#include <parameter.h>
+#include "dense_status_codes.h"
+
 /**
  * A dense (fully connected) layer.
  *
- * It maps a vector of in_features values to a vector of out_features values:
+ * It turns a row of in_features numbers into a row of out_features numbers:
  *
  * Formula: y = W * x + b
  *
- * where W is the out_features x in_features weight matrix stored row-major
- * (weights[j * in_features + i] is the weight from input i to output j), x is
- * the input vector, b the bias vector and y the output vector.
+ * W has out_features rows with in_features weights each, one row after the other: the weight from
+ * input i to output j is weights[j * in_features + i]. x is the input, b the bias and y the output.
  *
- * The layer owns its weights and its bias, and dense_layer_destroy() frees both.
- * dense_layer_weights() and dense_layer_bias() give the way to their values, and
- * dense_layer_in_features() and dense_layer_out_features() the shape. What else a layer
- * holds is the library's own.
+ * The layer owns its weights, its bias and the gradient of both. dense_layer_destroy() frees them.
  */
 struct dense_layer;
 
 /**
- * A generator of random numbers, for dense_layer_init(): each call gives the next number, in [0,
- * 1).
- *
- * @param void *state
- *   The state of the generator, which the program owns.
- *
- * @return double
- *   The number.
+ * The two sizes of a layer. They have names, because two numbers side by side could change places.
  */
-typedef double (*dense_uniform_function)(void *state);
+struct dense_shape {
+
+  /**
+   * How many numbers a row of the input has, at least 1.
+   *
+   * @var size_t in_features.
+   */
+  size_t in_features;
+
+  /**
+   * How many numbers a row of the output has, at least 1.
+   *
+   * @var size_t out_features.
+   */
+  size_t out_features;
+};
 
 /**
- * Create a new dense layer with the given shape.
+ * Create a layer. Its weights, its bias and the gradient are 0: dense_layer_init() draws the first
+ * weights.
  *
- * The weights and the bias are zero-filled; dense_layer_init() draws
- * the initial values from a generator.
+ * @param const struct dense_shape *shape
+ *   The two sizes.
+ * @param struct dense_layer **layer_out
+ *   Receives the layer, which dense_layer_destroy() frees, or NULL after a refusal.
  *
- * @param int in_features
- *   The number of input features.
- * @param int out_features
- *   The number of output features.
- *
- * @return struct dense_layer*
- *   The new dense layer, which dense_layer_destroy() frees. NULL when one of the
- *   dimensions is below 1, when a size_t can't hold the size of the weights, or
- *   when the memory is missing.
+ * @return enum dense_status
+ *   DENSE_OK, or why there is no layer: DENSE_BAD_ARGUMENT for a NULL pointer and for a size of 0,
+ *   DENSE_TOO_LARGE, or DENSE_NO_MEMORY.
  *
  * @see dense_layer_init()
  */
-struct dense_layer* dense_layer_create(int in_features, int out_features);
+enum dense_status dense_layer_create(const struct dense_shape *shape, struct dense_layer **layer_out);
 
 /**
- * Free the memory associated to a dense layer.
+ * Free a layer, and set the pointer of the program to NULL.
  *
- * NULL-safe: destroying a NULL pointer does nothing.
- *
- * @param struct dense_layer *layer
- *   The dense layer to free; NULL is allowed.
+ * @param struct dense_layer **layer
+ *   The address of the pointer. NULL is no mistake, and neither is a pointer that is NULL.
  */
-void dense_layer_destroy(struct dense_layer *layer);
+void dense_layer_destroy(struct dense_layer **layer);
 
 /**
- * Initialize the layer's parameters, drawing from the caller's generator.
+ * A generator of random numbers, which the program gives: each call gives the next number.
  *
- * The weights are drawn uniform in [-1/sqrt(fan_in), 1/sqrt(fan_in)], with
- * fan_in the in_features: each draw u of the generator's uniform function
- * (a value in [0, 1)) becomes -bound + u * 2 * bound. The bias is set to
- * zero. Call it again to redraw the weights and reset the bias.
+ * @param void *context
+ *   What the program gave beside the function, such as the state of its generator.
  *
- * This is formula 1 of Glorot and Bengio, which they call a commonly used
- * heuristic. It is not the initialization that they propose, formula 16.
+ * @return double
+ *   The number, 0 or more and less than 1.
+ */
+typedef double (*dense_uniform_function)(void *context);
+
+/**
+ * Draw the first weights, and set the bias and the gradient to 0. Another call draws new ones.
  *
- * The generator is the caller's: uniform gives a value in [0, 1), and state is
- * passed back to it unchanged (NULL allowed).
- * The library keeps no global state.
- *
- * Another number, such as 1 or NaN, would give weights outside of the range. The call is
- * refused then, and the weights and the bias are all 0, as dense_layer_create() made them.
+ * The weights are uniform in [-1/sqrt(in_features), 1/sqrt(in_features)]. This is formula 1 of
+ * Glorot and Bengio, which they call a commonly used heuristic. It is not the initialization that
+ * they propose, formula 16.
  *
  * @param struct dense_layer *layer
- *   The dense layer to initialize.
+ *   The layer.
  * @param dense_uniform_function uniform
- *   The caller's generator: a value in [0, 1).
- * @param void *state
- *   The caller's generator state, passed back unchanged.
+ *   The generator of the program. It is called once for each weight, from the first one on.
+ * @param void *context
+ *   What the generator gets. It may be NULL when the generator needs nothing.
  *
- * @return int
- *   0 on success; 1 for a NULL layer or generator, and for a number of the generator that
- *   isn't in [0, 1).
+ * @return enum dense_status
+ *   DENSE_OK, DENSE_BAD_ARGUMENT for no layer or no generator, or DENSE_CALLBACK_FAILED. After
+ *   that one the weights are 0 too, so no layer has only a part of them.
  *
  * @see https://proceedings.mlr.press/v9/glorot10a.html
  *   Glorot and Bengio, 2010, formula 1.
  */
-int dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *state);
+enum dense_status dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *context);
 
 /**
- * Do the forward pass for one row: y = W * x + b.
+ * Set a layer back to what dense_layer_create() gave: its weights, its bias and the gradient are 0.
  *
- * Formula: y_j = b_j + sum_i W[j * in_features + i] * x_i
+ * @param struct dense_layer *layer
+ *   The layer.
  *
- * This is formula 1 of Rumelhart, Hinton and Williams. The bias is there the
- * weight of an extra input that is always 1. Their formula 2, which each output
- * then goes through, is not part of this layer.
- *
- * An output is -0.0 when its bias and all of its products are -0.0: the sum starts at the bias.
- *
- * For several rows, one call of dense_layer_forward_rows() is faster than a call for each.
- *
- * @param const struct dense_layer *layer
- *   The dense layer.
- * @param const double *input
- *   The input vector, in_features values.
- * @param double *output
- *   The output buffer, out_features values; overwritten. It isn't the input's array.
- *
- * @return int
- *   0 on success; 1 when the call is refused, for a reason at the top of this file.
- *
- * @see https://doi.org/10.1038/323533a0
- *   Rumelhart, Hinton and Williams, 1986, formula 1.
+ * @return enum dense_status
+ *   DENSE_OK, or DENSE_BAD_ARGUMENT for no layer.
  */
-int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output);
+enum dense_status dense_layer_reset(struct dense_layer *layer);
 
 /**
- * The arrays of a backward pass over some rows, each of them row-major. None that is written
- * shares memory with another one.
- *
- * - **What goes in:** input and d_output.
- * - **What comes out:** d_input, d_weight and d_bias. The pass overwrites them, so nobody
- *   needs to set them to 0. The caller adds them up across calls.
+ * The arrays of a forward pass, each of them row after row.
  */
-struct dense_backward_pass {
+struct dense_forward_pass {
 
   /**
-   * In: the input that the forward pass had, rows x in_features.
+   * The input: row_count rows with in_features numbers each.
    *
    * @var const double *input.
    */
   const double *input;
 
   /**
-   * In: the gradient of the loss with respect to the output, rows x out_features.
+   * Receives the output: row_count rows with out_features numbers each. It shares no memory with
+   * the input.
+   *
+   * @var double *output.
+   */
+  double *output;
+
+  /**
+   * How many rows there are, at least 1.
+   *
+   * @var size_t row_count.
+   */
+  size_t row_count;
+};
+
+/**
+ * Send rows forward through the layer: y = W * x + b for each of them.
+ *
+ * Formula: output[t][j] = b[j] + sum_i W[j][i] * input[t][i]
+ *
+ * This is formula 1 of Rumelhart, Hinton and Williams. The bias is there the weight of an extra
+ * input that is always 1. Their formula 2, which each output then goes through, isn't part of this
+ * layer.
+ *
+ * Each sum starts at the bias and adds its products one at a time, in the order of the inputs. So a
+ * row gives the same bits alone and beside others. An output is -0.0 when its bias and all of its
+ * products are.
+ *
+ * @param const struct dense_layer *layer
+ *   The layer.
+ * @param const struct dense_forward_pass *pass
+ *   The arrays.
+ *
+ * @return enum dense_status
+ *   DENSE_OK, DENSE_BAD_ARGUMENT, or DENSE_TOO_LARGE for a number of rows.
+ *
+ * @see https://doi.org/10.1038/323533a0
+ *   Rumelhart, Hinton and Williams, 1986, formula 1.
+ */
+enum dense_status dense_layer_forward(const struct dense_layer *layer, const struct dense_forward_pass *pass);
+
+/**
+ * The arrays of a backward pass, each of them row after row.
+ */
+struct dense_backward_pass {
+
+  /**
+   * The input that the forward pass had: row_count rows with in_features numbers each.
+   *
+   * @var const double *input.
+   */
+  const double *input;
+
+  /**
+   * The gradient of the loss with respect to the output: row_count rows with out_features numbers
+   * each.
    *
    * @var const double *d_output.
    */
   const double *d_output;
 
   /**
-   * Out: the gradient of the input, rows x in_features. NULL skips it: the first layer of a
-   * network has nobody who needs it.
+   * Receives the gradient of the loss with respect to the input: row_count rows with in_features
+   * numbers each. NULL skips it, for the first layer of a network, where nobody needs it.
    *
    * @var double *d_input.
    */
   double *d_input;
 
   /**
-   * Out: the gradient of the weights, out_features x in_features. NULL is refused, because
-   * a layer whose gradient was forgotten would never learn.
+   * How many rows there are, at least 1.
    *
-   * @var double *d_weight.
+   * @var size_t row_count.
    */
-  double *d_weight;
-
-  /**
-   * Out: the gradient of the bias, out_features values. NULL is refused for the same reason.
-   *
-   * @var double *d_bias.
-   */
-  double *d_bias;
+  size_t row_count;
 };
 
 /**
- * Do the backward pass for one row: give the gradients of y = W * x + b.
+ * Send the gradient of the loss back through the layer, for the rows of a forward pass.
  *
- * Given the gradient of the loss L with respect to the output, d_output, it writes:
+ * Formula: d_b[j] = sum_t d_output[t][j]
+ * Formula: d_W[j][i] = sum_t d_output[t][j] * input[t][i]
+ * Formula: d_input[t][i] = sum_j W[j][i] * d_output[t][j]
  *
- * Formula: d_bias_j = d_output_j
- * Formula: d_weight[j * in_features + i] = d_output_j * input_i
- * Formula: d_input_i = sum_j W[j * in_features + i] * d_output_j
+ * The gradient of the weights is formula 6 of Rumelhart, Hinton and Williams, and that of the input
+ * is formula 7. The bias has formula 6 with an input of 1.
  *
- * The weights' gradient is formula 6 of Rumelhart, Hinton and Williams, and the
- * input's is formula 7. The bias has formula 6 with an input of 1.
+ * The layer keeps the gradient of its weights and of its bias. They are sums over the rows of this
+ * call: what was there before is lost, so nobody has to set it to 0. dense_layer_list_parameters()
+ * gives the way to them.
  *
- * It is dense_layer_backward_rows() for one row, with the same results: each gradient is a
- * sum that starts at 0.0, so none is -0.0. That holds for the usual rounding, to the nearest
- * number. With rounding down, 0.0 + -0.0 is -0.0.
+ * Each sum starts at 0.0 and adds its products one at a time, in the order of the rows or of the
+ * outputs. So none is -0.0, with the usual rounding to the nearest number.
  *
- * For several rows, one call of dense_layer_backward_rows() is faster than a call for each, and
- * it adds the gradients up.
- *
- * @param const struct dense_layer *layer
- *   The dense layer.
+ * @param struct dense_layer *layer
+ *   The layer, which receives the gradient of its parameters.
  * @param const struct dense_backward_pass *pass
- *   The arrays, for one row.
+ *   The arrays.
  *
- * @return int
- *   0 on success; 1 when the call is refused, for a reason at the top of this file.
+ * @return enum dense_status
+ *   DENSE_OK, DENSE_BAD_ARGUMENT, or DENSE_TOO_LARGE for a number of rows. After a refusal, the
+ *   gradient of the layer is as it was.
  *
  * @see dense_layer_forward()
  * @see https://doi.org/10.1038/323533a0
  *   Rumelhart, Hinton and Williams, 1986, formulas 6 and 7.
  */
-int dense_layer_backward(const struct dense_layer *layer, const struct dense_backward_pass *pass);
+enum dense_status dense_layer_backward(struct dense_layer *layer, const struct dense_backward_pass *pass);
 
 /**
- * Do the forward pass for every row of a block.
- *
- * Each row's input vector goes through the layer as in dense_layer_forward(), with the same
- * results:
- *
- * Formula: output[t * out_features + j] = b_j + sum_i W[j * in_features + i] * input[t *
- * in_features + i]
- *
- * The input block is rows x in_features and the output block is
- * rows x out_features, both row-major, the layer's dimensions.
- *
- * @param const struct dense_layer *layer
- *   The dense layer.
- * @param const double *input
- *   The input block of the rows, rows x in_features, row-major.
- * @param double *output
- *   The output block, rows x out_features, row-major; overwritten. It shares no memory with
- *   the input.
- * @param int rows
- *   The number of rows; must be positive.
- *
- * @return int
- *   0 on success; 1 when the call is refused, for a reason at the top of this file.
- *
- * @see dense_layer_forward()
- */
-int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows);
-
-/**
- * Do the backward pass for every row of a block. The gradients of the weights and of the bias
- * are the sums over the rows, and each row has its own gradient of the input.
- *
- * Formula: d_bias_j = sum_t d_output[t * out_features + j]
- * Formula: d_weight[j * in_features + i] = sum_t d_output[t * out_features + j] * input[t *
- * in_features + i] Formula: d_input[t * in_features + i] = sum_j W[j * in_features + i] *
- * d_output[t * out_features + j]
- *
- * Each sum starts at 0.0 and adds its products one at a time, in the order of the rows or of
- * the outputs.
- *
- * @param const struct dense_layer *layer
- *   The dense layer.
- * @param const struct dense_backward_pass *pass
- *   The arrays, for all rows.
- * @param int rows
- *   The number of rows; must be positive.
- *
- * @return int
- *   0 on success; 1 when the call is refused, for a reason at the top of this file.
- *
- * @see dense_layer_backward()
- */
-int dense_layer_backward_rows(const struct dense_layer *layer, const struct dense_backward_pass *pass, int rows);
-
-/**
- * Give the number of input features of a layer.
- *
- * @param const struct dense_layer *layer
- *   The dense layer.
- *
- * @return int
- *   The number, at least 1; 0 for a NULL layer.
- */
-int dense_layer_in_features(const struct dense_layer *layer);
-
-/**
- * Give the number of output features of a layer.
- *
- * @param const struct dense_layer *layer
- *   The dense layer.
- *
- * @return int
- *   The number, at least 1; 0 for a NULL layer.
- */
-int dense_layer_out_features(const struct dense_layer *layer);
-
-/**
- * Give the weights of a layer, to read and to write them.
+ * List the parameters of a layer, each with its gradient: "weight", which takes the weight decay,
+ * and "bias", which doesn't.
  *
  * @param struct dense_layer *layer
- *   The dense layer. It isn't const, because its values can be changed through the result.
+ *   The layer. It isn't const, because whoever has the list can change its values.
+ * @param struct parameter_block *blocks_out
+ *   Receives the two blocks. NULL, with the room 0, asks only how many there are.
+ * @param size_t room
+ *   How many blocks the array has room for.
  *
- * @return double*
- *   The out_features x in_features weights, row-major. They belong to the layer. NULL for a
- *   NULL layer.
+ * @return size_t
+ *   How many blocks the list has: 2. It is 0, and the array stays as it is, without a layer and for
+ *   an array that is too small.
  */
-double* dense_layer_weights(struct dense_layer *layer);
+size_t dense_layer_list_parameters(struct dense_layer *layer, struct parameter_block *blocks_out, size_t room);
 
 /**
- * Give the bias of a layer, to read and to write it.
+ * Give the two sizes of a layer.
  *
- * @param struct dense_layer *layer
- *   The dense layer. It isn't const, as for dense_layer_weights().
+ * @param const struct dense_layer *layer
+ *   The layer.
  *
- * @return double*
- *   The out_features values. They belong to the layer. NULL for a NULL layer.
+ * @return struct dense_shape
+ *   The sizes. Both are 0 without a layer.
  */
-double* dense_layer_bias(struct dense_layer *layer);
+struct dense_shape dense_layer_shape(const struct dense_layer *layer);
+
+/**
+ * Give the weights of a layer, to read them. dense_layer_list_parameters() gives the way to change
+ * them, as the block "weight".
+ *
+ * @param const struct dense_layer *layer
+ *   The layer.
+ *
+ * @return const double*
+ *   The weights, out_features rows with in_features numbers each. They belong to the layer. NULL
+ *   without a layer.
+ */
+const double* dense_layer_weights(const struct dense_layer *layer);
+
+/**
+ * Give the bias of a layer, to read it. dense_layer_list_parameters() gives the way to change it,
+ * as the block "bias".
+ *
+ * @param const struct dense_layer *layer
+ *   The layer.
+ *
+ * @return const double*
+ *   The out_features numbers. They belong to the layer. NULL without a layer.
+ */
+const double* dense_layer_bias(const struct dense_layer *layer);
 
 #endif // DENSE_H

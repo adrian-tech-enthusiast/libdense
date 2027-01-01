@@ -15,14 +15,17 @@
 
 /**
  * @file thread_unit_tests.c
- * @brief The test of several threads with one layer.
+ * @brief The test of two threads that go forward through one layer, and train one of their own.
  *
- * A pass only reads the layer, and keeps what it works on in memory of its own. A block that all
- * calls share would mix the numbers of two threads.
+ * A forward pass only reads the layer, and keeps what it works on in memory of its own. A block
+ * that all calls share would mix the numbers of two threads. A backward pass writes the gradient of
+ * its layer, so each thread has a second layer for it.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
 #include <test.h>
 #include "../include/dense.h"
 #include "test_layers.h"
@@ -89,18 +92,25 @@ struct thread_results {
 struct thread_work {
 
   /**
-   * The layer that both threads use.
+   * The layer that both threads read.
    *
    * @var const struct dense_layer *layer.
    */
   const struct dense_layer *layer;
 
   /**
+   * The layer of this thread alone, which gets the gradient.
+   *
+   * @var struct dense_layer *own_layer.
+   */
+  struct dense_layer *own_layer;
+
+  /**
    * The number of rows.
    *
-   * @var int rows.
+   * @var size_t row_count.
    */
-  int rows;
+  size_t row_count;
 
   /**
    * The input of the rows.
@@ -135,17 +145,25 @@ struct thread_work {
  * Do both passes.
  *
  * @param const struct thread_work *work
- *   The layer and the rows.
+ *   The layers and the rows.
  * @param struct thread_results *results
  *   The place for the results.
  *
- * @return int
- *   0 on success; another number when a pass is refused.
+ * @return bool
+ *   true when both passes are taken; otherwise false.
  */
-static int run_passes(const struct thread_work *work, struct thread_results *results) {
-  const struct dense_backward_pass pass = {.input = work->input, .d_output = work->d_output, .d_input = results->d_input, .d_weight = results->d_weight, .d_bias = results->d_bias};
-  int status = dense_layer_forward_rows(work->layer, work->input, results->output, work->rows);
-  return status + dense_layer_backward_rows(work->layer, &pass, work->rows);
+static bool run_passes(const struct thread_work *work, struct thread_results *results) {
+  const struct dense_forward_pass forward = {.input = work->input, .output = results->output, .row_count = work->row_count};
+  const struct dense_backward_pass backward = {.input = work->input, .d_output = work->d_output, .d_input = results->d_input, .row_count = work->row_count};
+  enum dense_status forward_status = dense_layer_forward(work->layer, &forward);
+  enum dense_status backward_status = dense_layer_backward(work->own_layer, &backward);
+  struct layer_arrays arrays = find_arrays(work->own_layer);
+  if (forward_status != DENSE_OK || backward_status != DENSE_OK || arrays.d_weight == NULL) {
+    return false;
+  }
+  memcpy(results->d_weight, arrays.d_weight, sizeof(results->d_weight));
+  memcpy(results->d_bias, arrays.d_bias, sizeof(results->d_bias));
+  return true;
 }
 
 /**
@@ -161,14 +179,13 @@ static int repeat_passes(void *argument) {
   struct thread_work *work = argument;
   const struct thread_results *expected = &work->expected;
   const struct thread_results *results = &work->results;
-  size_t rows = (size_t)work->rows;
-  for (int i = 0; i < ROUND_COUNT; i++) {
-    int status = run_passes(work, &work->results);
-    int same_count = unit_test_are_same_numbers(results->output, expected->output, rows * OUTPUTS);
-    same_count += unit_test_are_same_numbers(results->d_input, expected->d_input, rows * INPUTS);
+  for (size_t i = 0; i < ROUND_COUNT; i++) {
+    bool are_taken = run_passes(work, &work->results);
+    int same_count = unit_test_are_same_numbers(results->output, expected->output, work->row_count * OUTPUTS);
+    same_count += unit_test_are_same_numbers(results->d_input, expected->d_input, work->row_count * INPUTS);
     same_count += unit_test_are_same_numbers(results->d_weight, expected->d_weight, OUTPUTS * INPUTS);
     same_count += unit_test_are_same_numbers(results->d_bias, expected->d_bias, OUTPUTS);
-    if (status != 0 || same_count != 4) {
+    if (!are_taken || same_count != 4) {
       return 1;
     }
   }
@@ -176,53 +193,60 @@ static int repeat_passes(void *argument) {
 }
 
 /**
- * Prepare the work of a thread: its rows, and what the passes give for them while no other thread
- * is there. The other tests compare these results with plain loops.
+ * Create a layer in which each weight has a value of its own, so that a block of other weights
+ * gives other sums.
+ *
+ * @return struct dense_layer*
+ *   The layer, or NULL.
+ */
+static struct dense_layer* create_layer(void) {
+  double weights[OUTPUTS * INPUTS];
+  for (size_t i = 0; i < OUTPUTS * INPUTS; i++) {
+    weights[i] = 0.1 + (0.01 * (double)i);
+  }
+  static const double bias[OUTPUTS] = {0.0};
+  return create_test_layer(INPUTS, OUTPUTS, weights, bias);
+}
+
+/**
+ * Prepare the work of a thread: its layer, its rows, and what the passes give for them while no
+ * other thread is there. The other tests compare these results with plain loops.
  *
  * @param struct thread_work *work
- *   The work.
+ *   The work, with the number of its rows.
  * @param const struct dense_layer *layer
- *   The layer.
- * @param int rows
- *   The number of rows.
+ *   The layer that both threads read.
  * @param double scale
  *   A factor for all numbers, which is another one for each thread.
  *
- * @return int
- *   0 on success; another number when a pass is refused.
+ * @return bool
+ *   true when both passes are taken; otherwise false.
  */
-static int prepare_work(struct thread_work *work, const struct dense_layer *layer, int rows, double scale) {
+static bool prepare_work(struct thread_work *work, const struct dense_layer *layer, double scale) {
   work->layer = layer;
-  work->rows = rows;
-  for (int i = 0; i < MOST_ROWS * INPUTS; i++) {
-    work->input[i] = scale * (0.3 + (0.7 * i));
+  work->own_layer = create_layer();
+  for (size_t i = 0; i < MOST_ROWS * INPUTS; i++) {
+    work->input[i] = scale * (0.3 + (0.7 * (double)i));
   }
-  for (int i = 0; i < MOST_ROWS * OUTPUTS; i++) {
-    work->d_output[i] = scale * (0.9 - (0.1 * i));
+  for (size_t i = 0; i < MOST_ROWS * OUTPUTS; i++) {
+    work->d_output[i] = scale * (0.9 - (0.1 * (double)i));
   }
   return run_passes(work, &work->expected);
 }
 
 /** {@inheritdoc} */
 int run_thread_unit_tests(void) {
-  static struct thread_work first;
-  static struct thread_work second;
-  struct dense_layer *layer = create_zero_layer(INPUTS, OUTPUTS);
-  if (layer == NULL) {
-    return EXIT_FAILURE;
-  }
-
-  // Each weight has a value of its own, so a block of other weights gives other sums.
-  double *weights = dense_layer_weights(layer);
-  for (int i = 0; i < OUTPUTS * INPUTS; i++) {
-    weights[i] = 0.1 + (0.01 * i);
-  }
-  int status = prepare_work(&first, layer, FIRST_ROWS, 1.0);
-  status += prepare_work(&second, layer, SECOND_ROWS, -3.0);
-  int failure_count = unit_test_report("two threads with one layer", status == 0, "both have rows that the layer takes");
+  static struct thread_work first = {.row_count = FIRST_ROWS};
+  static struct thread_work second = {.row_count = SECOND_ROWS};
+  struct dense_layer *layer = create_layer();
+  bool is_first_ready = prepare_work(&first, layer, 1.0);
+  bool is_second_ready = prepare_work(&second, layer, -3.0);
+  int failure_count = unit_test_report("two threads with one layer", is_first_ready && is_second_ready, "both have rows that the layer takes");
   void *const arguments[] = {&first, &second};
   size_t failed_count = unit_test_run_threads(repeat_passes, arguments, 2);
   failure_count += unit_test_report("two threads with one layer", failed_count == 0, "each gets the bits that it gets alone");
-  dense_layer_destroy(layer);
+  dense_layer_destroy(&layer);
+  dense_layer_destroy(&first.own_layer);
+  dense_layer_destroy(&second.own_layer);
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
