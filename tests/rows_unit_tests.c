@@ -24,7 +24,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <prng.h>
 #include <test.h>
@@ -234,10 +233,10 @@ static void expect_input_gradient(const struct dense_layer *layer, const double 
  * @param const struct rows_results *expected
  *   Those of the plain loops.
  *
- * @return int
+ * @return size_t
  *   How many checks failed. Only those have a line, because there are hundreds of shapes.
  */
-static int compare_results(const struct dense_shape *shape, size_t row_count, const struct rows_results *actual, const struct rows_results *expected) {
+static size_t compare_results(const struct dense_shape *shape, size_t row_count, const struct rows_results *actual, const struct rows_results *expected) {
   size_t inputs = shape->in_features;
   size_t outputs = shape->out_features;
   bool is_output_same = unit_test_are_same_numbers(actual->output, expected->output, row_count * outputs);
@@ -251,7 +250,7 @@ static int compare_results(const struct dense_shape *shape, size_t row_count, co
   }
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "%zu inputs, %zu outputs, %zu rows; the output, d_input, d_weight, d_bias: %d%d%d%d", inputs, outputs, row_count, is_output_same, is_d_input_same, is_d_weight_same, is_d_bias_same); // The room is enough for each number.
-  return unit_test_report("the bits of the plain loops for", 0, name);
+  return unit_test_report("the bits of the plain loops for", name, false);
 }
 
 /**
@@ -262,10 +261,10 @@ static int compare_results(const struct dense_shape *shape, size_t row_count, co
  * @param size_t row_count
  *   The number of rows.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_shape(const struct dense_shape *shape, size_t row_count) {
+static size_t check_shape(const struct dense_shape *shape, size_t row_count) {
   static struct rows_input data;
   static struct rows_results actual;
   static struct rows_results expected;
@@ -293,9 +292,9 @@ static int check_shape(const struct dense_shape *shape, size_t row_count) {
   memcpy(actual.d_weight, arrays.d_weight, outputs * inputs * sizeof(double));
   memcpy(actual.d_bias, arrays.d_bias, outputs * sizeof(double));
   dense_layer_destroy(&layer);
-  int failure_count = compare_results(shape, row_count, &actual, &expected);
+  size_t failure_count = compare_results(shape, row_count, &actual, &expected);
   if (forward_status != DENSE_OK || backward_status != DENSE_OK) {
-    failure_count += unit_test_report("both passes", 0, "take every shape");
+    failure_count += unit_test_report("both passes", "take every shape", false);
   }
   return failure_count;
 }
@@ -304,13 +303,13 @@ static int check_shape(const struct dense_shape *shape, size_t row_count) {
  * Check every shape: sizes around those of the blocks and the passes, and sizes that they
  * don't divide.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_shapes(void) {
+static size_t check_shapes(void) {
   static const size_t input_sizes[] = {1, 2, 3, 4, 5, 16, 31, 32, 33, 64, MAX_INPUTS};
   static const size_t output_sizes[] = {1, 3, 8, 15, 16, 17, 32, MAX_OUTPUTS};
-  int failure_count = 0;
+  size_t failure_count = 0;
   int shape_count = 0;
   for (size_t i = 0; i < sizeof(input_sizes) / sizeof(input_sizes[0]); i++) {
     for (size_t j = 0; j < sizeof(output_sizes) / sizeof(output_sizes[0]); j++) {
@@ -323,7 +322,7 @@ static int check_shapes(void) {
   }
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "%d shapes give the same bits as plain loops", shape_count); // The room is enough for each number.
-  return failure_count + unit_test_report("both passes", failure_count == 0, name);
+  return failure_count + unit_test_report("both passes", name, failure_count == 0);
 }
 
 /**
@@ -388,30 +387,30 @@ static int compare_single_row(size_t inputs, double d_output) {
 /**
  * Check the gradients of a single row: every number of inputs, with gradients of each kind.
  *
- * @return int
+ * @return size_t
  *   The number of failed checks.
  */
-static int check_single_rows(void) {
+static size_t check_single_rows(void) {
   static const struct single_row_case cases[] = {
     {"gives the bits of a sum", 0.75},
     {"gives the bits of a sum for a gradient of -0.0", -0.0},
     {"gives the bits of a sum for an infinite gradient", -INFINITY},
     {"gives the bits of a sum for a gradient of NaN", NAN},
   };
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     int wrong_count = 0;
     for (size_t inputs = 1; inputs <= MAX_INPUTS; inputs++) {
       wrong_count += compare_single_row(inputs, cases[i].d_output);
     }
-    failure_count += unit_test_report("a single row", wrong_count == 0, cases[i].name);
+    failure_count += unit_test_report("a single row", cases[i].name, wrong_count == 0);
   }
   return failure_count;
 }
 
 /** {@inheritdoc} */
-int run_rows_unit_tests(void) {
-  int failure_count = check_shapes();
+size_t run_rows_unit_tests(void) {
+  size_t failure_count = check_shapes();
   failure_count += check_single_rows();
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

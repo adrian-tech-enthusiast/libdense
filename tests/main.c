@@ -41,18 +41,18 @@
  */
 int main(void) {
   static const struct unit_test_group groups[] = {
-    {"the shape and the first weights", run_layer_unit_tests},
-    {"the list of the parameters, and setting them back", run_parameter_unit_tests},
-    {"numbers that were calculated by hand", run_known_answer_unit_tests},
-    {"finite differences", run_difference_unit_tests},
-    {"several sums at once", run_rows_unit_tests},
-    {"the choice of a way", run_way_unit_tests},
-    {"several threads", run_thread_unit_tests},
-    {"zeros, NaN and infinities", run_special_number_unit_tests},
-    {"what the functions refuse", run_refusal_unit_tests},
-    {"arrays that share memory", run_shared_memory_unit_tests},
-    {"missing memory", run_allocation_unit_tests},
-    {"the sentence for each status", run_status_unit_tests},
+    {"the shape and the first weights", run_layer_unit_tests, NULL},
+    {"the list of the parameters, and setting them back", run_parameter_unit_tests, NULL},
+    {"numbers that were calculated by hand", run_known_answer_unit_tests, NULL},
+    {"finite differences", run_difference_unit_tests, NULL},
+    {"several sums at once", run_rows_unit_tests, NULL},
+    {"the choice of a way", run_way_unit_tests, NULL},
+    {"several threads", run_thread_unit_tests, NULL},
+    {"zeros, NaN and infinities", run_special_number_unit_tests, NULL},
+    {"what the functions refuse", run_refusal_unit_tests, NULL},
+    {"arrays that share memory", run_shared_memory_unit_tests, NULL},
+    {"missing memory", run_allocation_unit_tests, NULL},
+    {"the sentence for each status", run_status_unit_tests, NULL},
   };
   return allocator_counter_run_groups(groups, sizeof(groups) / sizeof(groups[0]));
 }

@@ -21,12 +21,14 @@
 #ifndef WAY_UNIT_TESTS_H
 #define WAY_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Check the choice at both sides of each limit.
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_way_unit_tests(void);
+size_t run_way_unit_tests(void);
 
 #endif // WAY_UNIT_TESTS_H

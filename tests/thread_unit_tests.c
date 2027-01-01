@@ -24,9 +24,9 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdlib.h>
 #include <string.h>
 #include <test.h>
+#include <test_threads.h>
 #include "../include/dense.h"
 #include "test_layers.h"
 #include "thread_unit_tests.h"
@@ -167,25 +167,47 @@ static bool run_passes(const struct thread_work *work, struct thread_results *re
 }
 
 /**
+ * Tell whether both passes gave the same numbers as before, bit for bit.
+ *
+ * @param const struct thread_results *results
+ *   What the passes gave.
+ * @param const struct thread_results *expected
+ *   What they gave before.
+ * @param size_t row_count
+ *   The number of rows.
+ *
+ * @return bool
+ *   true when all four arrays are the same; otherwise false.
+ */
+static bool has_same_results(const struct thread_results *results, const struct thread_results *expected, size_t row_count) {
+  if (!unit_test_are_same_numbers(results->output, expected->output, row_count * OUTPUTS)) {
+    return false;
+  }
+  if (!unit_test_are_same_numbers(results->d_input, expected->d_input, row_count * INPUTS)) {
+    return false;
+  }
+  if (!unit_test_are_same_numbers(results->d_weight, expected->d_weight, OUTPUTS * INPUTS)) {
+    return false;
+  }
+  return unit_test_are_same_numbers(results->d_bias, expected->d_bias, OUTPUTS);
+}
+
+/**
  * Do both passes again and again, and compare each result with the expected one.
  *
  * @param void *argument
  *   The struct thread_work of this thread.
  *
- * @return int
+ * @return size_t
  *   0 when every result was right; otherwise 1.
  */
-static int repeat_passes(void *argument) {
+static size_t repeat_passes(void *argument) {
   struct thread_work *work = argument;
   const struct thread_results *expected = &work->expected;
   const struct thread_results *results = &work->results;
   for (size_t i = 0; i < ROUND_COUNT; i++) {
     bool are_taken = run_passes(work, &work->results);
-    int same_count = unit_test_are_same_numbers(results->output, expected->output, work->row_count * OUTPUTS);
-    same_count += unit_test_are_same_numbers(results->d_input, expected->d_input, work->row_count * INPUTS);
-    same_count += unit_test_are_same_numbers(results->d_weight, expected->d_weight, OUTPUTS * INPUTS);
-    same_count += unit_test_are_same_numbers(results->d_bias, expected->d_bias, OUTPUTS);
-    if (!are_taken || same_count != 4) {
+    if (!are_taken || !has_same_results(results, expected, work->row_count)) {
       return 1;
     }
   }
@@ -235,18 +257,18 @@ static bool prepare_work(struct thread_work *work, const struct dense_layer *lay
 }
 
 /** {@inheritdoc} */
-int run_thread_unit_tests(void) {
+size_t run_thread_unit_tests(void) {
   static struct thread_work first = {.row_count = FIRST_ROWS};
   static struct thread_work second = {.row_count = SECOND_ROWS};
   struct dense_layer *layer = create_layer();
   bool is_first_ready = prepare_work(&first, layer, 1.0);
   bool is_second_ready = prepare_work(&second, layer, -3.0);
-  int failure_count = unit_test_report("two threads with one layer", is_first_ready && is_second_ready, "both have rows that the layer takes");
+  size_t failure_count = unit_test_report("two threads with one layer", "both have rows that the layer takes", is_first_ready && is_second_ready);
   void *const arguments[] = {&first, &second};
   size_t failed_count = unit_test_run_threads(repeat_passes, arguments, 2);
-  failure_count += unit_test_report("two threads with one layer", failed_count == 0, "each gets the bits that it gets alone");
+  failure_count += unit_test_report("two threads with one layer", "each gets the bits that it gets alone", failed_count == 0);
   dense_layer_destroy(&layer);
   dense_layer_destroy(&first.own_layer);
   dense_layer_destroy(&second.own_layer);
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

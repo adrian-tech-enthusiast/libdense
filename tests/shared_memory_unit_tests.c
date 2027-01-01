@@ -22,9 +22,9 @@
  * arrays too, so each test makes a layer by hand, whose values stand where the check wants them.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
-#include <stdlib.h>
-#include <test.h>
+#include <test_arrays.h>
 #include "../include/dense.h"
 #include "../src/layer.h"
 #include "shared_memory_unit_tests.h"
@@ -46,7 +46,7 @@ static const struct unit_test_shared_array forward_arrays[] = {
   {.name = "the bias", .count = OUTPUTS},
   {.name = "the gradient of the weights", .count = OUTPUTS * INPUTS},
   {.name = "the gradient of the bias", .count = OUTPUTS},
-  {.name = "the output", .count = OUTPUTS, .is_written = 1},
+  {.name = "the output", .count = OUTPUTS, .is_written = true},
 };
 
 /**
@@ -58,7 +58,7 @@ static const struct unit_test_shared_array forward_rows_arrays[] = {
   {.name = "the bias", .count = OUTPUTS},
   {.name = "the gradient of the weights", .count = OUTPUTS * INPUTS},
   {.name = "the gradient of the bias", .count = OUTPUTS},
-  {.name = "the output", .count = ROWS * OUTPUTS, .is_written = 1},
+  {.name = "the output", .count = ROWS * OUTPUTS, .is_written = true},
 };
 
 /**
@@ -69,9 +69,9 @@ static const struct unit_test_shared_array backward_arrays[] = {
   {.name = "d_output", .count = OUTPUTS},
   {.name = "the weights", .count = OUTPUTS * INPUTS},
   {.name = "the bias", .count = OUTPUTS},
-  {.name = "d_input", .count = INPUTS, .is_written = 1},
-  {.name = "the gradient of the weights", .count = OUTPUTS * INPUTS, .is_written = 1},
-  {.name = "the gradient of the bias", .count = OUTPUTS, .is_written = 1},
+  {.name = "d_input", .count = INPUTS, .is_written = true},
+  {.name = "the gradient of the weights", .count = OUTPUTS * INPUTS, .is_written = true},
+  {.name = "the gradient of the bias", .count = OUTPUTS, .is_written = true},
 };
 
 /**
@@ -82,9 +82,9 @@ static const struct unit_test_shared_array backward_rows_arrays[] = {
   {.name = "d_output", .count = ROWS * OUTPUTS},
   {.name = "the weights", .count = OUTPUTS * INPUTS},
   {.name = "the bias", .count = OUTPUTS},
-  {.name = "d_input", .count = ROWS * INPUTS, .is_written = 1},
-  {.name = "the gradient of the weights", .count = OUTPUTS * INPUTS, .is_written = 1},
-  {.name = "the gradient of the bias", .count = OUTPUTS, .is_written = 1},
+  {.name = "d_input", .count = ROWS * INPUTS, .is_written = true},
+  {.name = "the gradient of the weights", .count = OUTPUTS * INPUTS, .is_written = true},
+  {.name = "the gradient of the bias", .count = OUTPUTS, .is_written = true},
 };
 
 /**
@@ -118,15 +118,15 @@ static struct dense_layer make_layer(void *const *values, void *const *gradient)
  * @param void *context
  *   The number of rows, a size_t.
  *
- * @return int
- *   0 when it was taken; otherwise 1.
+ * @return bool
+ *   true when it was taken; otherwise false.
  */
-static int run_forward(void *const *arrays, void *context) {
+static bool run_forward(void *const *arrays, void *context) {
   const size_t *row_count = context;
   const struct dense_layer layer = make_layer(&arrays[1], &arrays[3]);
   const struct dense_forward_pass pass = {.input = arrays[0], .output = arrays[5], .row_count = *row_count};
   enum dense_status status = dense_layer_forward(&layer, &pass);
-  return (status == DENSE_OK) ? 0 : 1;
+  return status == DENSE_OK;
 }
 
 /**
@@ -138,19 +138,19 @@ static int run_forward(void *const *arrays, void *context) {
  * @param void *context
  *   The number of rows, a size_t.
  *
- * @return int
- *   0 when it was taken; otherwise 1.
+ * @return bool
+ *   true when it was taken; otherwise false.
  */
-static int run_backward(void *const *arrays, void *context) {
+static bool run_backward(void *const *arrays, void *context) {
   const size_t *row_count = context;
   struct dense_layer layer = make_layer(&arrays[2], &arrays[5]);
   const struct dense_backward_pass pass = {.input = arrays[0], .d_output = arrays[1], .d_input = arrays[4], .row_count = *row_count};
   enum dense_status status = dense_layer_backward(&layer, &pass);
-  return (status == DENSE_OK) ? 0 : 1;
+  return status == DENSE_OK;
 }
 
 /** {@inheritdoc} */
-int run_shared_memory_unit_tests(void) {
+size_t run_shared_memory_unit_tests(void) {
   size_t one_row = 1;
   size_t several_rows = ROWS;
   const struct unit_test_shared_call calls[] = {
@@ -159,9 +159,9 @@ int run_shared_memory_unit_tests(void) {
     {.name = "dense_layer_backward() with one row", .run = run_backward, .context = &one_row, .arrays = backward_arrays, .array_count = 7},
     {.name = "dense_layer_backward() with several rows", .run = run_backward, .context = &several_rows, .arrays = backward_rows_arrays, .array_count = 7},
   };
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
     failure_count += unit_test_shared_memory(&calls[i]);
   }
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

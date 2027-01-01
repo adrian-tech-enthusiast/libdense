@@ -25,10 +25,10 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdlib.h>
 #include <gradient_check.h>
 #include <parameter.h>
 #include <test.h>
+#include <test_numbers.h>
 #include "../include/dense.h"
 #include "difference_unit_tests.h"
 #include "test_layers.h"
@@ -122,14 +122,14 @@ static double calculate_loss(void *context) {
  * @param const char *rows_name
  *   How many rows there are, in words.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_gradients(struct loss_case *test, const char *rows_name) {
+static size_t check_gradients(struct loss_case *test, const char *rows_name) {
   double d_input[MOST_ROWS * INPUTS];
   const struct dense_backward_pass pass = {.input = test->input, .d_output = loss_factors, .d_input = d_input, .row_count = test->row_count};
   enum dense_status pass_status = dense_layer_backward(test->layer, &pass);
-  int failure_count = unit_test_report("dense_layer_backward()", pass_status == DENSE_OK, rows_name);
+  size_t failure_count = unit_test_report("dense_layer_backward()", rows_name, pass_status == DENSE_OK);
 
   // The layer lists its two parameters, and the input is one block more.
   size_t input_count = test->row_count * INPUTS;
@@ -140,26 +140,26 @@ static int check_gradients(struct loss_case *test, const char *rows_name) {
   enum gradient_check_status status = gradient_check_list(blocks, BLOCK_COUNT, &loss, &result);
   size_t value_count = input_count + (OUTPUTS * INPUTS) + OUTPUTS;
   bool is_complete = (listed_count == BLOCK_COUNT - 1 && result.value_count == value_count);
-  failure_count += unit_test_report(rows_name, is_complete, "the input, each weight and each bias are compared");
+  failure_count += unit_test_report(rows_name, "the input, each weight and each bias are compared", is_complete);
   const char *sentence = gradient_check_status_text(status);
-  return failure_count + unit_test_report(rows_name, status == GRADIENT_CHECK_OK, sentence);
+  return failure_count + unit_test_text(rows_name, sentence, "The gradient is right.");
 }
 
 /** {@inheritdoc} */
-int run_difference_unit_tests(void) {
+size_t run_difference_unit_tests(void) {
   static const double draws[OUTPUTS * INPUTS] = {0.1, 0.9, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.15, 0.85, 0.35, 0.65};
   struct unit_test_planned_numbers planned = {.numbers = draws, .count = OUTPUTS * INPUTS, .given_count = 0};
   struct dense_layer *layer = create_zero_layer(INPUTS, OUTPUTS);
   enum dense_status status = dense_layer_init(layer, unit_test_next_number, &planned);
   if (status != DENSE_OK) {
     dense_layer_destroy(&layer);
-    (void)unit_test_report("dense_layer_init()", 0, "gives a small layer its weights"); // The group fails anyway.
-    return EXIT_FAILURE;
+    (void)unit_test_report("dense_layer_init()", "gives a small layer its weights", false); // The group fails anyway.
+    return 1;
   }
   struct loss_case test = {.layer = layer, .input = {0.5, -1.5, 2.0, 0.25, 1.0, 0.5, -0.75, 0.3, -0.25, 0.1, 0.8, -1.2}, .row_count = 1};
-  int failure_count = check_gradients(&test, "one row");
+  size_t failure_count = check_gradients(&test, "one row");
   test.row_count = MOST_ROWS;
   failure_count += check_gradients(&test, "three rows");
   dense_layer_destroy(&layer);
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

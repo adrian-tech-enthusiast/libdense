@@ -21,12 +21,14 @@
 #ifndef PARAMETER_UNIT_TESTS_H
 #define PARAMETER_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the unit tests of dense_layer_list_parameters() and dense_layer_reset().
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_parameter_unit_tests(void);
+size_t run_parameter_unit_tests(void);
 
 #endif // PARAMETER_UNIT_TESTS_H

@@ -25,7 +25,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <test.h>
 #include "../include/dense.h"
 #include "special_number_unit_tests.h"
@@ -138,10 +137,10 @@ static size_t count_others(const double *values, size_t count, double expected) 
  * @param size_t row_count
  *   The number of rows.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_forward(const struct special_case *test, const struct dense_layer *layer, size_t row_count) {
+static size_t check_forward(const struct special_case *test, const struct dense_layer *layer, size_t row_count) {
   double input[MOST_ROWS * MOST_FEATURES];
   double output[MOST_ROWS * MOST_FEATURES];
   struct dense_shape shape = dense_layer_shape(layer);
@@ -151,7 +150,7 @@ static int check_forward(const struct special_case *test, const struct dense_lay
   size_t other_count = count_others(output, row_count * shape.out_features, test->expected);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "%s, %zu outputs, %zu rows", test->name, shape.out_features, row_count); // The room is enough for each name.
-  return unit_test_report("the forward pass with", status == DENSE_OK && other_count == 0, name);
+  return unit_test_report("the forward pass with", name, status == DENSE_OK && other_count == 0);
 }
 
 /**
@@ -165,10 +164,10 @@ static int check_forward(const struct special_case *test, const struct dense_lay
  * @param size_t row_count
  *   The number of rows.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_backward(const struct special_case *test, struct dense_layer *layer, size_t row_count) {
+static size_t check_backward(const struct special_case *test, struct dense_layer *layer, size_t row_count) {
   double input[MOST_ROWS * MOST_FEATURES];
   double d_output[MOST_ROWS * MOST_FEATURES];
   double d_input[MOST_ROWS * MOST_FEATURES];
@@ -190,7 +189,7 @@ static int check_backward(const struct special_case *test, struct dense_layer *l
   other_count += count_others(arrays.d_bias, features, bias_sum);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "%s, %zu outputs, %zu rows", test->name, features, row_count); // The room is enough for each name.
-  return unit_test_report("the backward pass with", status == DENSE_OK && other_count == 0, name);
+  return unit_test_report("the backward pass with", name, status == DENSE_OK && other_count == 0);
 }
 
 /**
@@ -199,16 +198,16 @@ static int check_backward(const struct special_case *test, struct dense_layer *l
  * @param size_t features
  *   The number of its inputs, and of its outputs.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_layer(size_t features) {
+static size_t check_layer(size_t features) {
   struct dense_layer *layer = create_zero_layer(features, features);
   if (layer == NULL) {
     return 1;
   }
   struct layer_arrays arrays = find_arrays(layer);
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(special_cases) / sizeof(special_cases[0]); i++) {
     fill(arrays.weights, features * features, special_cases[i].weight);
     failure_count += check_forward(&special_cases[i], layer, 1);
@@ -223,10 +222,10 @@ static int check_layer(size_t features) {
 /**
  * Check a single row with a gradient of -0.0: its products are -0.0, and each gradient is 0.0.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_one_row(void) {
+static size_t check_one_row(void) {
   struct dense_layer *layer = create_zero_layer(2, 1);
   if (layer == NULL) {
     return 1;
@@ -243,7 +242,7 @@ static int check_one_row(void) {
   other_count += count_others(arrays.d_weight, 2, 0.0);
   other_count += count_others(arrays.d_bias, 1, 0.0);
   dense_layer_destroy(&layer);
-  return unit_test_report("dense_layer_backward()", status == DENSE_OK && other_count == 0, "gives 0.0 and not -0.0");
+  return unit_test_report("dense_layer_backward()", "gives 0.0 and not -0.0", status == DENSE_OK && other_count == 0);
 }
 
 /**
@@ -255,10 +254,10 @@ static int check_one_row(void) {
  * @param size_t row_count
  *   The number of rows.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_negative_zeros(size_t features, size_t row_count) {
+static size_t check_negative_zeros(size_t features, size_t row_count) {
   double input[MOST_ROWS * MOST_FEATURES];
   double output[MOST_ROWS * MOST_FEATURES];
   struct dense_layer *layer = create_zero_layer(features, features);
@@ -275,7 +274,7 @@ static int check_negative_zeros(size_t features, size_t row_count) {
   size_t other_count = count_others(output, output_count, -0.0);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "%zu inputs and outputs, %zu rows", features, row_count); // The room is enough for each number.
-  int failure_count = unit_test_report("a bias of -0.0 and products of -0.0 give -0.0:", status == DENSE_OK && other_count == 0, name);
+  size_t failure_count = unit_test_report("a bias of -0.0 and products of -0.0 give -0.0", name, status == DENSE_OK && other_count == 0);
 
   // The last input of each row.
   for (size_t t = 1; t <= row_count; t++) {
@@ -284,17 +283,17 @@ static int check_negative_zeros(size_t features, size_t row_count) {
   status = dense_layer_forward(layer, &pass);
   other_count = count_others(output, output_count, 0.0);
   dense_layer_destroy(&layer);
-  return failure_count + unit_test_report("a bias of -0.0 and one product of 0.0 give 0.0:", status == DENSE_OK && other_count == 0, name);
+  return failure_count + unit_test_report("a bias of -0.0 and one product of 0.0 give 0.0", name, status == DENSE_OK && other_count == 0);
 }
 
 /** {@inheritdoc} */
-int run_special_number_unit_tests(void) {
-  int failure_count = check_layer(2);
+size_t run_special_number_unit_tests(void) {
+  size_t failure_count = check_layer(2);
   failure_count += check_layer(MOST_FEATURES);
   failure_count += check_one_row();
   failure_count += check_negative_zeros(2, 1);
   failure_count += check_negative_zeros(MOST_FEATURES, 1);
   failure_count += check_negative_zeros(2, 4);
   failure_count += check_negative_zeros(MOST_FEATURES, 4);
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

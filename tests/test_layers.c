@@ -18,6 +18,7 @@
  * @brief Layers with known parameters, for the tests.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
 #include <parameter.h>
@@ -42,7 +43,7 @@ struct dense_layer* create_zero_layer(size_t in_features, size_t out_features) {
   struct layer_arrays arrays = find_arrays(layer);
   if (status != DENSE_OK || arrays.weights == NULL) {
     dense_layer_destroy(&layer);
-    (void)unit_test_report("dense_layer_create()", 0, "gives a small layer with two blocks of parameters"); // The caller counts it: it gets no layer.
+    (void)unit_test_report("dense_layer_create()", "gives a small layer with two blocks of parameters", false); // The caller counts it: it gets no layer.
   }
   return layer;
 }

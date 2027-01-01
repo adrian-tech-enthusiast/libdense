@@ -25,7 +25,6 @@
 
 #include <stddef.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <test.h>
 #include "../include/dense.h"
 #include "known_answer_unit_tests.h"
@@ -72,25 +71,26 @@ static const double output[MOST_ROWS * OUTPUTS] = {14.5, 30.5, 6.5, 9.0, 0.5, -1
  * @param const struct dense_layer *layer
  *   The layer.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_forward(const struct dense_layer *layer) {
+static size_t check_forward(const struct dense_layer *layer) {
+  struct unit_test_tolerance tolerance = unit_test_within(TOLERANCE);
   double actual[MOST_ROWS * OUTPUTS];
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t t = 0; t < MOST_ROWS; t++) {
     const struct dense_forward_pass single_row = {.input = &input[t * INPUTS], .output = &actual[t * OUTPUTS], .row_count = 1};
     enum dense_status status = dense_layer_forward(layer, &single_row);
     char name[NAME_SIZE];
     (void)snprintf(name, sizeof(name), "takes row %zu alone", t); // The room is enough for each number.
-    failure_count += unit_test_report("dense_layer_forward()", status == DENSE_OK, name);
+    failure_count += unit_test_report("dense_layer_forward()", name, status == DENSE_OK);
   }
-  failure_count += unit_test_array("the output of each row alone", actual, output, MOST_ROWS * OUTPUTS, TOLERANCE);
+  failure_count += unit_test_close_array("the output of each row alone", tolerance, actual, output, MOST_ROWS * OUTPUTS);
   double actual_rows[MOST_ROWS * OUTPUTS];
   const struct dense_forward_pass all_rows = {.input = input, .output = actual_rows, .row_count = MOST_ROWS};
   enum dense_status status = dense_layer_forward(layer, &all_rows);
-  failure_count += unit_test_report("dense_layer_forward()", status == DENSE_OK, "takes the four rows");
-  return failure_count + unit_test_array("the output of four rows", actual_rows, output, MOST_ROWS * OUTPUTS, TOLERANCE);
+  failure_count += unit_test_report("dense_layer_forward()", "takes the four rows", status == DENSE_OK);
+  return failure_count + unit_test_close_array("the output of four rows", tolerance, actual_rows, output, MOST_ROWS * OUTPUTS);
 }
 
 /**
@@ -162,10 +162,11 @@ static void fill_with_old_value(double *values, size_t count) {
  * @param const struct gradients *expected
  *   The right gradients.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_backward(struct dense_layer *layer, size_t row_count, const struct gradients *expected) {
+static size_t check_backward(struct dense_layer *layer, size_t row_count, const struct gradients *expected) {
+  struct unit_test_tolerance tolerance = unit_test_within(TOLERANCE);
   struct layer_arrays arrays = find_arrays(layer);
   double d_input[2 * INPUTS];
   fill_with_old_value(d_input, 2 * INPUTS);
@@ -175,22 +176,23 @@ static int check_backward(struct dense_layer *layer, size_t row_count, const str
   enum dense_status status = dense_layer_backward(layer, &pass);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "takes a block of %zu", row_count); // The room is enough for each number.
-  int failure_count = unit_test_report("dense_layer_backward()", status == DENSE_OK, name);
+  size_t failure_count = unit_test_report("dense_layer_backward()", name, status == DENSE_OK);
   (void)snprintf(name, sizeof(name), "the gradient of the input, for a block of %zu", row_count); // The room is enough for each number.
-  failure_count += unit_test_array(name, d_input, expected->d_input, row_count * INPUTS, TOLERANCE);
+  failure_count += unit_test_close_array(name, tolerance, d_input, expected->d_input, row_count * INPUTS);
   (void)snprintf(name, sizeof(name), "the gradient of the weights, for a block of %zu", row_count); // The room is enough for each number.
-  failure_count += unit_test_array(name, arrays.d_weight, expected->d_weight, OUTPUTS * INPUTS, TOLERANCE);
+  failure_count += unit_test_close_array(name, tolerance, arrays.d_weight, expected->d_weight, OUTPUTS * INPUTS);
   (void)snprintf(name, sizeof(name), "the gradient of the bias, for a block of %zu", row_count); // The room is enough for each number.
-  return failure_count + unit_test_array(name, arrays.d_bias, expected->d_bias, OUTPUTS, TOLERANCE);
+  return failure_count + unit_test_close_array(name, tolerance, arrays.d_bias, expected->d_bias, OUTPUTS);
 }
 
 /**
  * Check the smallest layer, with one input and one output.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_smallest_layer(void) {
+static size_t check_smallest_layer(void) {
+  struct unit_test_tolerance tolerance = unit_test_within(TOLERANCE);
   static const double one_weight = 0.7;
   static const double no_bias = 0.0;
   struct dense_layer *layer = create_test_layer(1, 1, &one_weight, &no_bias);
@@ -202,20 +204,20 @@ static int check_smallest_layer(void) {
   const struct dense_forward_pass pass = {.input = &one_input, .output = &one_output, .row_count = 1};
   enum dense_status status = dense_layer_forward(layer, &pass);
   dense_layer_destroy(&layer);
-  int failure_count = unit_test_report("dense_layer_forward()", status == DENSE_OK, "takes the smallest layer");
-  return failure_count + unit_test_value("the output of the smallest layer", one_output, -1.4, TOLERANCE);
+  size_t failure_count = unit_test_report("dense_layer_forward()", "takes the smallest layer", status == DENSE_OK);
+  return failure_count + unit_test_close_value("the output of the smallest layer", tolerance, one_output, -1.4);
 }
 
 /** {@inheritdoc} */
-int run_known_answer_unit_tests(void) {
+size_t run_known_answer_unit_tests(void) {
   struct dense_layer *layer = create_test_layer(INPUTS, OUTPUTS, weights, bias);
   if (layer == NULL) {
-    return EXIT_FAILURE;
+    return 1;
   }
-  int failure_count = check_forward(layer);
+  size_t failure_count = check_forward(layer);
   failure_count += check_backward(layer, 1, &one_row);
   failure_count += check_backward(layer, 2, &two_rows);
   dense_layer_destroy(&layer);
   failure_count += check_smallest_layer();
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }
