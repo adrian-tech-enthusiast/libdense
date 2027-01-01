@@ -59,6 +59,7 @@
 
 #include <stddef.h>
 #include <parameter.h>
+#include <prng.h>
 #include "dense_status_codes.h"
 
 /**
@@ -121,27 +122,17 @@ enum dense_status dense_layer_create(const struct dense_shape *shape, struct den
 void dense_layer_destroy(struct dense_layer **layer);
 
 /**
- * A generator of random numbers, which the program gives: each call gives the next number.
- *
- * @param void *context
- *   What the program gave beside the function, such as the state of its generator.
- *
- * @return double
- *   The number, 0 or more and less than 1.
- */
-typedef double (*dense_uniform_function)(void *context);
-
-/**
  * Draw the first weights, and set the bias and the gradient to 0. Another call draws new ones.
  *
- * The weights are uniform in [-1/sqrt(in_features), 1/sqrt(in_features)]. This is formula 1 of
+ * The weights are uniform in [-1/sqrt(in_features), 1/sqrt(in_features)). This is formula 1 of
  * Glorot and Bengio, which they call a commonly used heuristic. It is not the initialization that
  * they propose, formula 16.
  *
  * @param struct dense_layer *layer
  *   The layer.
- * @param dense_uniform_function uniform
- *   The generator of the program. It is called once for each weight, from the first one on.
+ * @param prng_uniform_function uniform
+ *   The generator of the program, which gives numbers of 0 or more and less than 1. prng_uniform()
+ *   of libprng is one. It is called once for each weight, from the first one on.
  * @param void *context
  *   What the generator gets. It may be NULL when the generator needs nothing.
  *
@@ -152,7 +143,7 @@ typedef double (*dense_uniform_function)(void *context);
  * @see https://proceedings.mlr.press/v9/glorot10a.html
  *   Glorot and Bengio, 2010, formula 1.
  */
-enum dense_status dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *context);
+enum dense_status dense_layer_init(struct dense_layer *layer, prng_uniform_function uniform, void *context);
 
 /**
  * Set a layer back to what dense_layer_create() gave: its weights, its bias and the gradient are 0.

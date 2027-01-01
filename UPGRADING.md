@@ -18,7 +18,8 @@ weights, the outputs and the gradients have the same bits as before.
 | `dense_layer_weights(layer)` and `dense_layer_bias(layer)`, to change them | the block `weight` and the block `bias` of `dense_layer_list_parameters(layer, blocks, 2)`. The two functions give a `const double *` now, also for a layer that is `const` |
 | `dense_layer_in_features(layer)` and `dense_layer_out_features(layer)` | `dense_layer_shape(layer)`, with both as a `size_t` |
 | a generator that always gives 0.5, to set the weights to 0 | `dense_layer_reset(layer)` |
-| `-ldense -lallocator -lm` | `-ldense -lparameter -lallocator -lm` |
+| `dense_uniform_function` | `prng_uniform_function` of libprng, which is the same type. With a generator of libprng, `prng_uniform` and `&prng` are enough |
+| `-ldense -lallocator -lm` | `-ldense -lparameter -lprng -lallocator -lm` |
 
 **Look at these yourself,** because the compiler says nothing:
 
@@ -35,7 +36,8 @@ weights, the outputs and the gradients have the same bits as before.
 Build your program again, also when it calls nothing that has changed: it asks for the file
 `libdense.so.5` then, and one that was built with version 5 never starts with another main version.
 
-Version 5 needs version 4 of [liballocator](https://github.com/adrian-tech-enthusiast/liballocator) and
+Version 5 needs version 4 of [liballocator](https://github.com/adrian-tech-enthusiast/liballocator),
+version 4 of [libprng](https://github.com/adrian-tech-enthusiast/libprng) and
 version 1 of [libparameter](https://github.com/adrian-tech-enthusiast/libparameter).
 
 ## From version 3 to version 4

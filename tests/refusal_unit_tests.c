@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <prng.h>
 #include <test.h>
 #include "../include/dense.h"
 #include "../src/layer.h"
@@ -381,6 +382,25 @@ static int check_draw(const struct draw_case *test) {
 }
 
 /**
+ * Check prng_uniform() without the generator that it needs: it gives NaN, and the layer no weights.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_missing_generator(void) {
+  struct dense_layer *layer = create_test_layer(INPUTS, OUTPUTS, layer_weights, layer_bias);
+  if (layer == NULL) {
+    return 1;
+  }
+  enum dense_status status = dense_layer_init(layer, prng_uniform, NULL);
+  static const double zeros[OUTPUTS * INPUTS] = {0.0};
+  const double *weights = dense_layer_weights(layer);
+  bool is_zero = unit_test_are_same_numbers(weights, zeros, OUTPUTS * INPUTS);
+  dense_layer_destroy(&layer);
+  return unit_test_report("dense_layer_init()", status == DENSE_CALLBACK_FAILED && is_zero, "refuses prng_uniform() without a generator");
+}
+
+/**
  * Check what dense_layer_init() refuses.
  *
  * @return int
@@ -402,6 +422,7 @@ static int check_init(void) {
   struct unit_test_planned_numbers planned = {.numbers = layer_bias, .count = OUTPUTS, .given_count = 0};
   status = dense_layer_init(NULL, unit_test_next_number, &planned);
   failure_count += unit_test_report("dense_layer_init()", status == DENSE_BAD_ARGUMENT && planned.given_count == 0, "refuses no layer");
+  failure_count += check_missing_generator();
   for (size_t i = 0; i < sizeof(draw_cases) / sizeof(draw_cases[0]); i++) {
     failure_count += check_draw(&draw_cases[i]);
   }
