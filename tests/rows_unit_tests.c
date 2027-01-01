@@ -300,6 +300,170 @@ static size_t check_shape(const struct dense_shape *shape, size_t row_count) {
 }
 
 /**
+ * Send the rows of a batch back in two calls, of which the second one adds, and compare the
+ * gradients with those of plain loops over the whole batch.
+ *
+ * @param struct dense_layer *layer
+ *   The layer.
+ * @param const struct rows_input *data
+ *   The rows.
+ * @param size_t row_count
+ *   How many rows the batch has.
+ * @param size_t first_count
+ *   How many of them go back in the first call.
+ *
+ * @return bool
+ *   true when every bit is the same; otherwise false.
+ */
+static bool has_bits_of_whole_batch(struct dense_layer *layer, const struct rows_input *data, size_t row_count, size_t first_count) {
+  static struct rows_results expected;
+  double d_input[MAX_ROWS * MAX_INPUTS];
+  struct dense_shape shape = dense_layer_shape(layer);
+  size_t inputs = shape.in_features;
+  size_t outputs = shape.out_features;
+  expect_parameter_gradients(layer, data, row_count, &expected);
+  expect_input_gradient(layer, data->d_output, row_count, expected.d_input);
+  const struct dense_backward_pass first = {.input = data->input, .d_output = data->d_output, .d_input = d_input, .row_count = first_count};
+  const struct dense_backward_pass rest = {
+    .input = &data->input[first_count * inputs],
+    .d_output = &data->d_output[first_count * outputs],
+    .d_input = &d_input[first_count * inputs],
+    .row_count = row_count - first_count,
+  };
+  enum dense_status first_status = dense_layer_backward(layer, &first);
+  enum dense_status rest_status = dense_layer_add_backward(layer, &rest);
+  struct layer_arrays arrays = find_arrays(layer);
+  bool is_d_input_same = unit_test_are_same_numbers(d_input, expected.d_input, row_count * inputs);
+  bool is_d_weight_same = unit_test_are_same_numbers(arrays.d_weight, expected.d_weight, outputs * inputs);
+  bool is_d_bias_same = unit_test_are_same_numbers(arrays.d_bias, expected.d_bias, outputs);
+  bool are_taken = (first_status == DENSE_OK && rest_status == DENSE_OK);
+  bool are_sums_same = (is_d_weight_same && is_d_bias_same);
+  return are_taken && is_d_input_same && are_sums_same;
+}
+
+/**
+ * Check batches that go back in two calls: few and many inputs, and every place for the cut.
+ *
+ * @return size_t
+ *   How many checks failed.
+ */
+static size_t check_batches_in_two_calls(void) {
+  static const size_t input_sizes[] = {1, 3, 7, 8, 16, 33, MAX_INPUTS};
+  static struct rows_input data;
+  size_t failure_count = 0;
+  for (size_t i = 0; i < sizeof(input_sizes) / sizeof(input_sizes[0]); i++) {
+    struct dense_layer *layer = create_zero_layer(input_sizes[i], 3);
+    if (layer == NULL) {
+      return failure_count + 1;
+    }
+    struct prng prng = prng_start(input_sizes[i]);
+    struct layer_arrays arrays = find_arrays(layer);
+    fill_values(arrays.weights, input_sizes[i] * 3, &prng);
+    fill_values(data.input, MAX_ROWS * input_sizes[i], &prng);
+    fill_values(data.d_output, MAX_ROWS * 3, &prng);
+    int wrong_count = 0;
+    for (size_t first_count = 1; first_count < MAX_ROWS; first_count++) {
+      wrong_count += (has_bits_of_whole_batch(layer, &data, MAX_ROWS, first_count)) ? 0 : 1;
+    }
+    dense_layer_destroy(&layer);
+    char name[NAME_SIZE];
+    (void)snprintf(name, sizeof(name), "gives the bits of one call, with %zu inputs", input_sizes[i]); // The room is enough for each number.
+    failure_count += unit_test_report("a batch in two calls", name, wrong_count == 0);
+  }
+  return failure_count;
+}
+
+/**
+ * What a pass that adds finds in the gradient, and the gradient of the output that it gets.
+ */
+struct addition_case {
+
+  /**
+   * What the two are.
+   *
+   * @var const char *name.
+   */
+  const char *name;
+
+  /**
+   * Every number of the gradient before the call.
+   *
+   * @var double start.
+   */
+  double start;
+
+  /**
+   * The gradient of the output.
+   *
+   * @var double d_output.
+   */
+  double d_output;
+};
+
+/**
+ * Add a row to a gradient, and compare each number with the sum of the one before and its product.
+ *
+ * @param const struct addition_case *test
+ *   The gradient before, and the gradient of the output.
+ * @param size_t inputs
+ *   The number of inputs, at most MAX_INPUTS.
+ *
+ * @return bool
+ *   true when every bit is the same; otherwise false.
+ */
+static bool has_bits_of_plain_addition(const struct addition_case *test, size_t inputs) {
+  static const double numbers[] = {1.5, -0.0, INFINITY, -3e-5, 0.0, NAN, -2e3};
+  double input[MAX_INPUTS];
+  double expected[MAX_INPUTS];
+  struct dense_layer *layer = create_zero_layer(inputs, 1);
+  if (layer == NULL) {
+    return false;
+  }
+  struct layer_arrays arrays = find_arrays(layer);
+  arrays.d_bias[0] = test->start;
+  double expected_bias = test->start + test->d_output;
+  for (size_t i = 0; i < inputs; i++) {
+    input[i] = numbers[i % (sizeof(numbers) / sizeof(numbers[0]))];
+    arrays.d_weight[i] = test->start;
+    double product = test->d_output * input[i];
+    expected[i] = test->start + product;
+  }
+  const struct dense_backward_pass pass = {.input = input, .d_output = &test->d_output, .row_count = 1};
+  enum dense_status status = dense_layer_add_backward(layer, &pass);
+  bool is_weight_same = unit_test_are_same_numbers(arrays.d_weight, expected, inputs);
+  bool is_bias_same = unit_test_are_same_numbers(arrays.d_bias, &expected_bias, 1);
+  dense_layer_destroy(&layer);
+  return status == DENSE_OK && is_weight_same && is_bias_same;
+}
+
+/**
+ * Check what a pass that adds does with the zeros of both signs, and with other numbers that stand
+ * in the gradient before.
+ *
+ * @return size_t
+ *   How many checks failed.
+ */
+static size_t check_additions(void) {
+  static const struct addition_case cases[] = {
+    {"a gradient of 0.0", 0.0, 0.75},
+    {"a gradient of 0.0, for an output's gradient of -0.0", 0.0, -0.0},
+    {"a gradient of -0.0", -0.0, 0.75},
+    {"a gradient of -0.0, for an output's gradient of -0.0", -0.0, -0.0},
+    {"a gradient that isn't 0", 0.1, 0.7},
+    {"an infinite gradient", INFINITY, 0.75},
+  };
+  size_t failure_count = 0;
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    size_t right_count = 0;
+    for (size_t inputs = 1; inputs <= MAX_INPUTS; inputs++) {
+      right_count += has_bits_of_plain_addition(&cases[i], inputs);
+    }
+    failure_count += unit_test_report("a row is added one number at a time to", cases[i].name, right_count == MAX_INPUTS);
+  }
+  return failure_count;
+}
+
+/**
  * Check every shape: sizes around those of the blocks and the passes, and sizes that they
  * don't divide.
  *
@@ -412,5 +576,7 @@ static size_t check_single_rows(void) {
 size_t run_rows_unit_tests(void) {
   size_t failure_count = check_shapes();
   failure_count += check_single_rows();
+  failure_count += check_batches_in_two_calls();
+  failure_count += check_additions();
   return failure_count;
 }

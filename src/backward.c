@@ -138,8 +138,10 @@ static inline void write_sums(enum dense_way way, const struct num_multiples *mu
  *   The dense layer, which receives it.
  * @param const struct dense_backward_pass *pass
  *   The arrays of the pass.
+ * @param bool adds_to_gradient
+ *   true when each sum starts at the number that is there, and not at 0.0.
  */
-static void write_weight_gradient(struct dense_layer *layer, const struct dense_backward_pass *pass) {
+static void write_weight_gradient(struct dense_layer *layer, const struct dense_backward_pass *pass, bool adds_to_gradient) {
   size_t in_features = layer->shape.in_features;
   size_t out_features = layer->shape.out_features;
   const struct dense_sums_shape shape = {.sum_count = in_features, .product_count = pass->row_count, .transposed_row_count = 0};
@@ -148,13 +150,18 @@ static void write_weight_gradient(struct dense_layer *layer, const struct dense_
   for (size_t j = 0; j < out_features; j++) {
     // The gradients of output j, one per row, are the factors of the input's rows.
     multiples.factors = &pass->d_output[j];
-    write_sums(way, &multiples, &layer->weight_gradient[j * in_features], in_features);
+    double *sums = &layer->weight_gradient[j * in_features];
+    if (adds_to_gradient) {
+      dense_internal_add_side_by_side(&multiples, sums, in_features);
+    } else {
+      write_sums(way, &multiples, sums, in_features);
+    }
   }
 }
 
 /**
  * Write the gradient of the bias: the sum over the rows of the output gradient. Each sum
- * starts at 0.0 and adds the rows in order.
+ * adds the rows in order.
  *
  * Formula: d_bias[j] = sum_t d_output[t * out_features + j]
  *
@@ -162,10 +169,14 @@ static void write_weight_gradient(struct dense_layer *layer, const struct dense_
  *   The dense layer, which receives it.
  * @param const struct dense_backward_pass *pass
  *   The arrays of the pass.
+ * @param bool adds_to_gradient
+ *   true when each sum starts at the number that is there, and not at 0.0.
  */
-static void write_bias_gradient(struct dense_layer *layer, const struct dense_backward_pass *pass) {
+static void write_bias_gradient(struct dense_layer *layer, const struct dense_backward_pass *pass, bool adds_to_gradient) {
   size_t out_features = layer->shape.out_features;
-  num_clear(layer->bias_gradient, out_features);
+  if (!adds_to_gradient) {
+    num_clear(layer->bias_gradient, out_features);
+  }
   for (size_t t = 0; t < pass->row_count; t++) {
     num_add(layer->bias_gradient, &pass->d_output[t * out_features], layer->bias_gradient, out_features);
   }
@@ -197,8 +208,20 @@ static void write_input_gradient(const struct dense_layer *layer, const struct d
   }
 }
 
-/** {@inheritdoc} */
-enum dense_status dense_layer_backward(struct dense_layer *layer, const struct dense_backward_pass *pass) {
+/**
+ * Check a backward pass, and calculate its gradients.
+ *
+ * @param struct dense_layer *layer
+ *   The dense layer, or NULL.
+ * @param const struct dense_backward_pass *pass
+ *   The arrays of the pass, or NULL.
+ * @param bool adds_to_gradient
+ *   true to add to the gradient of the layer; false to write a new one.
+ *
+ * @return enum dense_status
+ *   DENSE_OK, DENSE_BAD_ARGUMENT, or DENSE_TOO_LARGE.
+ */
+static enum dense_status go_back(struct dense_layer *layer, const struct dense_backward_pass *pass, bool adds_to_gradient) {
   if (layer == NULL || pass == NULL) {
     return DENSE_BAD_ARGUMENT;
   }
@@ -212,10 +235,20 @@ enum dense_status dense_layer_backward(struct dense_layer *layer, const struct d
   if (!are_gradients_apart(layer, pass)) {
     return DENSE_BAD_ARGUMENT;
   }
-  write_weight_gradient(layer, pass);
-  write_bias_gradient(layer, pass);
+  write_weight_gradient(layer, pass, adds_to_gradient);
+  write_bias_gradient(layer, pass, adds_to_gradient);
   if (pass->d_input != NULL) {
     write_input_gradient(layer, pass);
   }
   return DENSE_OK;
+}
+
+/** {@inheritdoc} */
+enum dense_status dense_layer_backward(struct dense_layer *layer, const struct dense_backward_pass *pass) {
+  return go_back(layer, pass, false);
+}
+
+/** {@inheritdoc} */
+enum dense_status dense_layer_add_backward(struct dense_layer *layer, const struct dense_backward_pass *pass) {
+  return go_back(layer, pass, true);
 }
