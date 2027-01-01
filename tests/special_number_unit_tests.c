@@ -22,6 +22,7 @@
  */
 
 #include <math.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,8 +106,8 @@ static void fill(double *values, size_t count, double value) {
 }
 
 /**
- * Count the values that aren't the expected number. A 0.0 isn't a -0.0, and each NaN is
- * like each other one.
+ * Count the values that aren't the expected number. A 0.0 isn't a -0.0, and each NaN is like each
+ * other one.
  *
  * @param const double *values
  *   The values.
@@ -115,14 +116,14 @@ static void fill(double *values, size_t count, double value) {
  * @param double expected
  *   The number.
  *
- * @return int
+ * @return size_t
  *   How many are another number.
  */
-static int count_others(const double *values, size_t count, double expected) {
-  int other_count = 0;
+static size_t count_others(const double *values, size_t count, double expected) {
+  size_t other_count = 0;
   for (size_t i = 0; i < count; i++) {
-    int is_same = unit_test_is_same_number(values[i], expected);
-    other_count += (is_same == 0);
+    bool is_same = unit_test_is_same_number(values[i], expected);
+    other_count += (size_t)(!is_same);
   }
   return other_count;
 }
@@ -134,23 +135,23 @@ static int count_others(const double *values, size_t count, double expected) {
  *   The case.
  * @param const struct dense_layer *layer
  *   The layer, with the weight of the case and a bias of 0.0.
- * @param int rows
+ * @param size_t row_count
  *   The number of rows.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_forward(const struct special_case *test, const struct dense_layer *layer, int rows) {
+static int check_forward(const struct special_case *test, const struct dense_layer *layer, size_t row_count) {
   double input[MOST_ROWS * MOST_FEATURES];
   double output[MOST_ROWS * MOST_FEATURES];
-  int out_features = dense_layer_out_features(layer);
-  size_t output_count = (size_t)rows * (size_t)out_features;
+  struct dense_shape shape = dense_layer_shape(layer);
   fill(input, MOST_ROWS * MOST_FEATURES, test->value);
-  int status = dense_layer_forward_rows(layer, input, output, rows);
-  int other_count = count_others(output, output_count, test->expected);
+  const struct dense_forward_pass pass = {.input = input, .output = output, .row_count = row_count};
+  enum dense_status status = dense_layer_forward(layer, &pass);
+  size_t other_count = count_others(output, row_count * shape.out_features, test->expected);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%s, %d outputs, %d rows", test->name, out_features, rows); // The room is enough for each name.
-  return unit_test_report("the forward pass with", status == 0 && other_count == 0, name);
+  (void)snprintf(name, sizeof(name), "%s, %zu outputs, %zu rows", test->name, shape.out_features, row_count); // The room is enough for each name.
+  return unit_test_report("the forward pass with", status == DENSE_OK && other_count == 0, name);
 }
 
 /**
@@ -159,70 +160,68 @@ static int check_forward(const struct special_case *test, const struct dense_lay
  *
  * @param const struct special_case *test
  *   The case.
- * @param const struct dense_layer *layer
+ * @param struct dense_layer *layer
  *   The layer, with the weight of the case. It has as many inputs as outputs.
- * @param int rows
+ * @param size_t row_count
  *   The number of rows.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_backward(const struct special_case *test, const struct dense_layer *layer, int rows) {
+static int check_backward(const struct special_case *test, struct dense_layer *layer, size_t row_count) {
   double input[MOST_ROWS * MOST_FEATURES];
   double d_output[MOST_ROWS * MOST_FEATURES];
   double d_input[MOST_ROWS * MOST_FEATURES];
-  double d_weight[MOST_FEATURES * MOST_FEATURES];
-  double d_bias[MOST_FEATURES];
   fill(input, MOST_ROWS * MOST_FEATURES, test->weight);
   fill(d_output, MOST_ROWS * MOST_FEATURES, test->value);
-  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
-  int status = dense_layer_backward_rows(layer, &pass, rows);
-  int features = dense_layer_out_features(layer);
-  size_t feature_count = (size_t)features;
-  int other_count = count_others(d_input, (size_t)rows * feature_count, test->expected);
-  other_count += count_others(d_weight, feature_count * feature_count, test->expected);
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .row_count = row_count};
+  enum dense_status status = dense_layer_backward(layer, &pass);
+  struct dense_shape shape = dense_layer_shape(layer);
+  struct layer_arrays arrays = find_arrays(layer);
+  size_t features = shape.out_features;
+  size_t other_count = count_others(d_input, row_count * features, test->expected);
+  other_count += count_others(arrays.d_weight, features * features, test->expected);
 
   // The sums of the bias have no factor: they are the values themselves.
   double bias_sum = 0.0;
-  for (int t = 0; t < rows; t++) {
+  for (size_t t = 0; t < row_count; t++) {
     bias_sum = bias_sum + test->value;
   }
-  other_count += count_others(d_bias, feature_count, bias_sum);
+  other_count += count_others(arrays.d_bias, features, bias_sum);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%s, %d outputs, %d rows", test->name, features, rows); // The room is enough for each name.
-  return unit_test_report("the backward pass with", status == 0 && other_count == 0, name);
+  (void)snprintf(name, sizeof(name), "%s, %zu outputs, %zu rows", test->name, features, row_count); // The room is enough for each name.
+  return unit_test_report("the backward pass with", status == DENSE_OK && other_count == 0, name);
 }
 
 /**
  * Check all cases with a square layer.
  *
- * @param int features
+ * @param size_t features
  *   The number of its inputs, and of its outputs.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_layer(int features) {
+static int check_layer(size_t features) {
   struct dense_layer *layer = create_zero_layer(features, features);
   if (layer == NULL) {
     return 1;
   }
-  size_t weight_count = (size_t)features * (size_t)features;
-  double *weights = dense_layer_weights(layer);
+  struct layer_arrays arrays = find_arrays(layer);
   int failure_count = 0;
   for (size_t i = 0; i < sizeof(special_cases) / sizeof(special_cases[0]); i++) {
-    fill(weights, weight_count, special_cases[i].weight);
+    fill(arrays.weights, features * features, special_cases[i].weight);
     failure_count += check_forward(&special_cases[i], layer, 1);
     failure_count += check_forward(&special_cases[i], layer, MOST_ROWS);
     failure_count += check_backward(&special_cases[i], layer, 1);
     failure_count += check_backward(&special_cases[i], layer, MOST_ROWS);
   }
-  dense_layer_destroy(layer);
+  dense_layer_destroy(&layer);
   return failure_count;
 }
 
 /**
- * Check the function for one row: a product of -0.0, and a gradient of -0.0, give 0.0.
+ * Check a single row with a gradient of -0.0: its products are -0.0, and each gradient is 0.0.
  *
  * @return int
  *   How many checks failed.
@@ -235,57 +234,57 @@ static int check_one_row(void) {
   const double input[] = {3.0, 4.0};
   const double d_output[] = {-0.0};
   double d_input[2];
-  double d_weight[2];
-  double d_bias[1];
-  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
-  int status = dense_layer_backward(layer, &pass);
-  dense_layer_destroy(layer);
-  int other_count = count_others(d_input, 2, 0.0);
-  other_count += count_others(d_weight, 2, 0.0);
-  other_count += count_others(d_bias, 1, 0.0);
-  return unit_test_report("dense_layer_backward()", status == 0 && other_count == 0, "gives 0.0 and not -0.0");
+  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .row_count = 1};
+  struct layer_arrays arrays = find_arrays(layer);
+  fill(arrays.d_weight, 2, -0.0);
+  fill(arrays.d_bias, 1, -0.0);
+  enum dense_status status = dense_layer_backward(layer, &pass);
+  size_t other_count = count_others(d_input, 2, 0.0);
+  other_count += count_others(arrays.d_weight, 2, 0.0);
+  other_count += count_others(arrays.d_bias, 1, 0.0);
+  dense_layer_destroy(&layer);
+  return unit_test_report("dense_layer_backward()", status == DENSE_OK && other_count == 0, "gives 0.0 and not -0.0");
 }
 
 /**
  * Check that an output is -0.0 when its bias and all of its products are: the sum starts at the
  * bias, and not at 0.0. One product of 0.0 makes it 0.0.
  *
- * @param int features
+ * @param size_t features
  *   The number of inputs, and of outputs.
- * @param int rows
+ * @param size_t row_count
  *   The number of rows.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_negative_zeros(int features, int rows) {
+static int check_negative_zeros(size_t features, size_t row_count) {
   double input[MOST_ROWS * MOST_FEATURES];
   double output[MOST_ROWS * MOST_FEATURES];
   struct dense_layer *layer = create_zero_layer(features, features);
   if (layer == NULL) {
     return 1;
   }
-  size_t feature_count = (size_t)features;
-  size_t output_count = (size_t)rows * feature_count;
-  double *weights = dense_layer_weights(layer);
-  double *bias = dense_layer_bias(layer);
-  fill(weights, feature_count * feature_count, 1.0);
-  fill(bias, feature_count, -0.0);
+  size_t output_count = row_count * features;
+  struct layer_arrays arrays = find_arrays(layer);
+  fill(arrays.weights, features * features, 1.0);
+  fill(arrays.bias, features, -0.0);
   fill(input, MOST_ROWS * MOST_FEATURES, -0.0);
-  int status = dense_layer_forward_rows(layer, input, output, rows);
-  int other_count = count_others(output, output_count, -0.0);
+  const struct dense_forward_pass pass = {.input = input, .output = output, .row_count = row_count};
+  enum dense_status status = dense_layer_forward(layer, &pass);
+  size_t other_count = count_others(output, output_count, -0.0);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%d inputs and outputs, %d rows", features, rows); // The room is enough for each number.
-  int failure_count = unit_test_report("a bias of -0.0 and products of -0.0 give -0.0:", status == 0 && other_count == 0, name);
+  (void)snprintf(name, sizeof(name), "%zu inputs and outputs, %zu rows", features, row_count); // The room is enough for each number.
+  int failure_count = unit_test_report("a bias of -0.0 and products of -0.0 give -0.0:", status == DENSE_OK && other_count == 0, name);
 
   // The last input of each row.
-  for (size_t t = 1; t <= (size_t)rows; t++) {
-    input[(t * feature_count) - 1] = 0.0;
+  for (size_t t = 1; t <= row_count; t++) {
+    input[(t * features) - 1] = 0.0;
   }
-  status = dense_layer_forward_rows(layer, input, output, rows);
+  status = dense_layer_forward(layer, &pass);
   other_count = count_others(output, output_count, 0.0);
-  dense_layer_destroy(layer);
-  return failure_count + unit_test_report("a bias of -0.0 and one product of 0.0 give 0.0:", status == 0 && other_count == 0, name);
+  dense_layer_destroy(&layer);
+  return failure_count + unit_test_report("a bias of -0.0 and one product of 0.0 give 0.0:", status == DENSE_OK && other_count == 0, name);
 }
 
 /** {@inheritdoc} */

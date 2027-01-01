@@ -1,5 +1,6 @@
 # The libraries this one needs, in dependency order: name, tag, and public or private.
-libnum v1.9.0 public
-liballocator v3.3.0 public
+libnum next public
+liballocator next public
+libparameter next public
 libtest v3.4.0 public tests
-libprng v3.2.0 public tests
+libprng next public tests

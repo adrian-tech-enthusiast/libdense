@@ -21,30 +21,13 @@
  * calculated, and write_sums() does it.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
-#include <allocator.h>
+#include <allocator_overlap.h>
 #include <num.h>
 #include "../include/dense.h"
 #include "layer.h"
 #include "way.h"
-
-/**
- * Tell whether a pass has all arrays that it needs. The gradient of the input may be left
- * out, and the one of a parameter not: a field that somebody forgot would be a layer that
- * never learns.
- *
- * @param const struct dense_backward_pass *pass
- *   The arrays of the pass.
- *
- * @return int
- *   1 when it has; otherwise 0.
- */
-static int is_pass_complete(const struct dense_backward_pass *pass) {
-  if (pass->input == NULL || pass->d_output == NULL) {
-    return 0;
-  }
-  return pass->d_weight != NULL && pass->d_bias != NULL;
-}
 
 /**
  * Tell whether no gradient shares memory with what the pass reads, or with another gradient.
@@ -53,28 +36,22 @@ static int is_pass_complete(const struct dense_backward_pass *pass) {
  *   The dense layer.
  * @param const struct dense_backward_pass *pass
  *   The arrays of the pass.
- * @param size_t rows
- *   The number of rows.
  *
- * @return int
- *   1 when none does; otherwise 0.
+ * @return bool
+ *   true when none does; otherwise false.
  */
-static int are_gradients_apart(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
-  size_t input_size = (size_t)layer->in_features * sizeof(double);
-  size_t output_size = (size_t)layer->out_features * sizeof(double);
-  size_t weight_size = dense_internal_weight_count(layer) * sizeof(double);
-
+static bool are_gradients_apart(const struct dense_layer *layer, const struct dense_backward_pass *pass) {
   // A d_input that was left out is NULL, and shares nothing.
   const struct allocator_block blocks[] = {
-    {.start = pass->input, .size = rows * input_size, .is_written = 0},
-    {.start = pass->d_output, .size = rows * output_size, .is_written = 0},
-    {.start = layer->weights, .size = weight_size, .is_written = 0},
-    {.start = layer->bias, .size = output_size, .is_written = 0},
-    {.start = pass->d_input, .size = rows * input_size, .is_written = 1},
-    {.start = pass->d_weight, .size = weight_size, .is_written = 1},
-    {.start = pass->d_bias, .size = output_size, .is_written = 1},
+    allocator_read_doubles(pass->input, pass->row_count * layer->shape.in_features),
+    allocator_read_doubles(pass->d_output, pass->row_count * layer->shape.out_features),
+    allocator_read_doubles(layer->weights, layer->weight_count),
+    allocator_read_doubles(layer->bias, layer->shape.out_features),
+    allocator_written_doubles(pass->d_input, pass->row_count * layer->shape.in_features),
+    allocator_written_doubles(layer->weight_gradient, layer->weight_count),
+    allocator_written_doubles(layer->bias_gradient, layer->shape.out_features),
   };
-  return allocator_blocks_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
+  return allocator_are_apart(blocks, sizeof(blocks) / sizeof(blocks[0]));
 }
 
 /**
@@ -157,23 +134,21 @@ static inline void write_sums(enum dense_way way, const struct num_multiples *mu
  * Formula: d_weight[j * in_features + i] = sum_t d_output[t * out_features + j] * input[t *
  * in_features + i]
  *
- * @param const struct dense_layer *layer
- *   The dense layer.
+ * @param struct dense_layer *layer
+ *   The dense layer, which receives it.
  * @param const struct dense_backward_pass *pass
  *   The arrays of the pass.
- * @param size_t rows
- *   The number of rows.
  */
-static void write_weight_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
-  size_t in_features = (size_t)layer->in_features;
-  size_t out_features = (size_t)layer->out_features;
-  const struct dense_sums_shape shape = {.sum_count = in_features, .product_count = rows, .transposed_row_count = 0};
+static void write_weight_gradient(struct dense_layer *layer, const struct dense_backward_pass *pass) {
+  size_t in_features = layer->shape.in_features;
+  size_t out_features = layer->shape.out_features;
+  const struct dense_sums_shape shape = {.sum_count = in_features, .product_count = pass->row_count, .transposed_row_count = 0};
   enum dense_way way = dense_internal_choose_way(&shape);
-  struct num_multiples multiples = {.factor_step = out_features, .rows = pass->input, .row_step = in_features, .row_count = rows};
+  struct num_multiples multiples = {.factor_step = out_features, .rows = pass->input, .row_step = in_features, .row_count = pass->row_count};
   for (size_t j = 0; j < out_features; j++) {
     // The gradients of output j, one per row, are the factors of the input's rows.
     multiples.factors = &pass->d_output[j];
-    write_sums(way, &multiples, &pass->d_weight[j * in_features], in_features);
+    write_sums(way, &multiples, &layer->weight_gradient[j * in_features], in_features);
   }
 }
 
@@ -183,18 +158,16 @@ static void write_weight_gradient(const struct dense_layer *layer, const struct 
  *
  * Formula: d_bias[j] = sum_t d_output[t * out_features + j]
  *
- * @param const struct dense_layer *layer
- *   The dense layer.
+ * @param struct dense_layer *layer
+ *   The dense layer, which receives it.
  * @param const struct dense_backward_pass *pass
  *   The arrays of the pass.
- * @param size_t rows
- *   The number of rows.
  */
-static void write_bias_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
-  size_t out_features = (size_t)layer->out_features;
-  num_fill(0.0, pass->d_bias, out_features);
-  for (size_t t = 0; t < rows; t++) {
-    num_add(pass->d_bias, &pass->d_output[t * out_features], pass->d_bias, out_features);
+static void write_bias_gradient(struct dense_layer *layer, const struct dense_backward_pass *pass) {
+  size_t out_features = layer->shape.out_features;
+  num_fill(0.0, layer->bias_gradient, out_features);
+  for (size_t t = 0; t < pass->row_count; t++) {
+    num_add(layer->bias_gradient, &pass->d_output[t * out_features], layer->bias_gradient, out_features);
   }
 }
 
@@ -210,16 +183,14 @@ static void write_bias_gradient(const struct dense_layer *layer, const struct de
  *   The dense layer.
  * @param const struct dense_backward_pass *pass
  *   The arrays of the pass.
- * @param size_t rows
- *   The number of rows.
  */
-static void write_input_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass, size_t rows) {
-  size_t in_features = (size_t)layer->in_features;
-  size_t out_features = (size_t)layer->out_features;
+static void write_input_gradient(const struct dense_layer *layer, const struct dense_backward_pass *pass) {
+  size_t in_features = layer->shape.in_features;
+  size_t out_features = layer->shape.out_features;
   const struct dense_sums_shape shape = {.sum_count = in_features, .product_count = out_features, .transposed_row_count = 0};
   enum dense_way way = dense_internal_choose_way(&shape);
   struct num_multiples multiples = {.factor_step = 1, .rows = layer->weights, .row_step = in_features, .row_count = out_features};
-  for (size_t t = 0; t < rows; t++) {
+  for (size_t t = 0; t < pass->row_count; t++) {
     // The row's output gradients are the factors of the weights' rows, one per output.
     multiples.factors = &pass->d_output[t * out_features];
     write_sums(way, &multiples, &pass->d_input[t * in_features], in_features);
@@ -227,25 +198,24 @@ static void write_input_gradient(const struct dense_layer *layer, const struct d
 }
 
 /** {@inheritdoc} */
-int dense_layer_backward_rows(const struct dense_layer *layer, const struct dense_backward_pass *pass, int rows) {
+enum dense_status dense_layer_backward(struct dense_layer *layer, const struct dense_backward_pass *pass) {
   if (layer == NULL || pass == NULL) {
-    return 1;
+    return DENSE_BAD_ARGUMENT;
   }
-  if (!is_pass_complete(pass) || !dense_internal_can_take_rows(layer, rows)) {
-    return 1;
+  if (pass->input == NULL || pass->d_output == NULL) {
+    return DENSE_BAD_ARGUMENT;
   }
-  if (!are_gradients_apart(layer, pass, (size_t)rows)) {
-    return 1;
+  enum dense_status status = dense_internal_check_rows(layer, pass->row_count);
+  if (status != DENSE_OK) {
+    return status;
   }
-  write_weight_gradient(layer, pass, (size_t)rows);
-  write_bias_gradient(layer, pass, (size_t)rows);
+  if (!are_gradients_apart(layer, pass)) {
+    return DENSE_BAD_ARGUMENT;
+  }
+  write_weight_gradient(layer, pass);
+  write_bias_gradient(layer, pass);
   if (pass->d_input != NULL) {
-    write_input_gradient(layer, pass, (size_t)rows);
+    write_input_gradient(layer, pass);
   }
-  return 0;
-}
-
-/** {@inheritdoc} */
-int dense_layer_backward(const struct dense_layer *layer, const struct dense_backward_pass *pass) {
-  return dense_layer_backward_rows(layer, pass, 1);
+  return DENSE_OK;
 }

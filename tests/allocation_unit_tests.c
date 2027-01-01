@@ -18,6 +18,7 @@
  * @brief The tests in which memory is missing.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <allocator_counter.h>
@@ -26,9 +27,9 @@
 #include "allocation_unit_tests.h"
 
 /**
- * How often a new layer asks for memory: for itself, for its weights and for its bias.
+ * How often a new layer asks for memory: for itself, and for its four arrays.
  */
-#define REQUEST_COUNT 3
+#define REQUEST_COUNT 5
 
 /**
  * Create a layer, and look at its weights and its bias.
@@ -41,24 +42,25 @@
  */
 static enum allocator_job_result create_layer(void *context) {
   (void)context;
-  struct dense_layer *layer = dense_layer_create(2, 1);
-  if (layer == NULL) {
+  const struct dense_shape shape = {.in_features = 2, .out_features = 1};
+  struct dense_layer *layer = NULL;
+  enum dense_status status = dense_layer_create(&shape, &layer);
+  if (status == DENSE_NO_MEMORY && layer == NULL) {
     return ALLOCATOR_JOB_FAILED;
   }
   const double *weights = dense_layer_weights(layer);
   const double *bias = dense_layer_bias(layer);
-  if (weights == NULL || bias == NULL) {
-    dense_layer_destroy(layer);
-    return ALLOCATOR_JOB_WRONG;
-  }
-  int is_zero = weights[0] == 0.0 && weights[1] == 0.0 && bias[0] == 0.0;
-  dense_layer_destroy(layer);
-  return (is_zero != 0) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
+  bool has_arrays = (status == DENSE_OK && weights != NULL && bias != NULL);
+  static const double zeros[2] = {0.0, 0.0};
+  bool are_weights_zero = (has_arrays && unit_test_are_same_numbers(weights, zeros, 2));
+  bool is_bias_zero = (has_arrays && unit_test_are_same_numbers(bias, zeros, 1));
+  dense_layer_destroy(&layer);
+  return (are_weights_zero && is_bias_zero) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
 }
 
 /**
- * Create a layer, draw its weights and run all passes, which need no memory: 0.75 becomes a
- * weight of 0.25 * sqrt(2), so the output is 3 times as much.
+ * Create a layer, draw its weights, run both passes and set it back, which need no memory: 0.75
+ * becomes a weight of 0.25 * sqrt(2), so the output is 3 times as much.
  *
  * @param void *context
  *   Not used.
@@ -68,26 +70,28 @@ static enum allocator_job_result create_layer(void *context) {
  */
 static enum allocator_job_result run_passes(void *context) {
   (void)context;
-  struct dense_layer *layer = dense_layer_create(2, 1);
-  if (layer == NULL) {
+  const struct dense_shape shape = {.in_features = 2, .out_features = 1};
+  struct dense_layer *layer = NULL;
+  enum dense_status status = dense_layer_create(&shape, &layer);
+  if (status == DENSE_NO_MEMORY) {
     return ALLOCATOR_JOB_FAILED;
   }
   static const double draw = 0.75;
   static const double input[] = {1.0, 2.0};
   static const double d_output[] = {1.0};
   struct unit_test_planned_numbers planned = {.numbers = &draw, .count = 1, .given_count = 0};
-  double output[1];
+  double output[1] = {0.0};
   double d_input[2];
-  double d_weight[2];
-  double d_bias[1];
-  const struct dense_backward_pass pass = {.input = input, .d_output = d_output, .d_input = d_input, .d_weight = d_weight, .d_bias = d_bias};
-  int status = dense_layer_init(layer, unit_test_next_number, &planned);
-  status += dense_layer_forward(layer, input, output);
-  status += dense_layer_forward_rows(layer, input, output, 1);
-  status += dense_layer_backward(layer, &pass);
-  status += dense_layer_backward_rows(layer, &pass, 1);
-  dense_layer_destroy(layer);
-  return (status == 0 && output[0] > 1.06 && output[0] < 1.07) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
+  const struct dense_forward_pass forward = {.input = input, .output = output, .row_count = 1};
+  const struct dense_backward_pass backward = {.input = input, .d_output = d_output, .d_input = d_input, .row_count = 1};
+  enum dense_status init_status = dense_layer_init(layer, unit_test_next_number, &planned);
+  enum dense_status forward_status = dense_layer_forward(layer, &forward);
+  enum dense_status backward_status = dense_layer_backward(layer, &backward);
+  enum dense_status reset_status = dense_layer_reset(layer);
+  dense_layer_destroy(&layer);
+  bool are_taken = (init_status == DENSE_OK && forward_status == DENSE_OK && backward_status == DENSE_OK);
+  bool is_right = (output[0] > 1.06 && output[0] < 1.07);
+  return (are_taken && is_right && reset_status == DENSE_OK) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
 }
 
 /**
@@ -104,9 +108,8 @@ static enum allocator_job_result run_passes(void *context) {
 static int check_job(const char *subject, allocator_job_function job) {
   struct allocator_counter *counter = allocator_counter_of_program();
   const struct allocator_counter_job counted_job = {.run = job, .request_count = REQUEST_COUNT};
-  char text[ALLOCATOR_COUNTER_TEXT_SIZE];
-  int is_right = allocator_counter_fail_both_ways(counter, &counted_job, text, sizeof(text));
-  return unit_test_report(subject, is_right, text);
+  struct allocator_counter_result result = allocator_counter_fail_both_ways(counter, &counted_job);
+  return unit_test_report(subject, result.is_right, result.text);
 }
 
 /** {@inheritdoc} */
