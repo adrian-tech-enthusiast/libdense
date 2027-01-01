@@ -2,6 +2,44 @@
 
 What a program has to change for each new major version of libdense, with the newest first.
 
+## From version 4 to version 5
+
+The compiler reports each call that has to change, apart from the ones in the next table. The
+weights, the outputs and the gradients have the same bits as before.
+
+| Version 4 | Version 5 |
+|---|---|
+| `layer = dense_layer_create(in, out);`, and the look at `NULL` | `status = dense_layer_create(&shape, &layer);`, with `struct dense_shape shape = {.in_features = in, .out_features = out};` |
+| `dense_layer_destroy(layer);` | `dense_layer_destroy(&layer);`, which sets `layer` to `NULL` |
+| `dense_layer_forward(layer, input, output)` | `dense_layer_forward(layer, &pass)`, with `struct dense_forward_pass pass = {.input = input, .output = output, .row_count = 1};` |
+| `dense_layer_forward_rows(layer, input, output, rows)` | the same, with `.row_count = rows` |
+| `dense_layer_backward_rows(layer, &pass, rows)` | `dense_layer_backward(layer, &pass)`, with `.row_count = rows` in the pass |
+| `.d_weight` and `.d_bias` in the pass | nothing: the layer has both arrays itself, and the list of its parameters gives them |
+| `dense_layer_weights(layer)` and `dense_layer_bias(layer)`, to change them | the block `weight` and the block `bias` of `dense_layer_list_parameters(layer, blocks, 2)`. The two functions give a `const double *` now, also for a layer that is `const` |
+| `dense_layer_in_features(layer)` and `dense_layer_out_features(layer)` | `dense_layer_shape(layer)`, with both as a `size_t` |
+| a generator that always gives 0.5, to set the weights to 0 | `dense_layer_reset(layer)` |
+| `dense_uniform_function` | `prng_uniform_function` of libprng, which is the same type. With a generator of libprng, `prng_uniform` and `&prng` are enough |
+| `-ldense -lallocator -lm` | `-ldense -lparameter -lprng -lallocator -lm` |
+
+**Look at these yourself,** because the compiler says nothing:
+
+| Call | Version 4 | Version 5 |
+|---|---|---|
+| `dense_layer_backward(layer, &pass)` for a single row | had no number of rows | needs `.row_count = 1`; without it, the status is `DENSE_BAD_ARGUMENT` |
+| a comparison of an answer with 1 | found each refusal | finds only `DENSE_BAD_ARGUMENT`. Compare with `DENSE_OK` |
+| two threads that train one layer | worked, each with gradients of its own | mix their gradients, which stand in the layer now. Give each thread a layer |
+| `dense_layer_init()` | left the gradients alone, which were the program's | sets the gradient of the layer to 0 too |
+
+`-Wmissing-field-initializers`, which is part of `-Wextra`, doesn't report a pass without its
+`.row_count` either, because its fields have names. The first call does, with its status.
+
+Build your program again, also when it calls nothing that has changed: it asks for the file
+`libdense.so.5` then, and one that was built with version 5 never starts with another main version.
+
+Version 5 needs version 4 of [liballocator](https://github.com/adrian-tech-enthusiast/liballocator),
+version 4 of [libprng](https://github.com/adrian-tech-enthusiast/libprng) and
+version 1 of [libparameter](https://github.com/adrian-tech-enthusiast/libparameter).
+
 ## From version 3 to version 4
 
 The compiler reports both changes. No result has changed.

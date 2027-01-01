@@ -21,12 +21,14 @@
 #ifndef SPECIAL_NUMBER_UNIT_TESTS_H
 #define SPECIAL_NUMBER_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of passes with NaN, with infinities and with zeros of both signs.
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_special_number_unit_tests(void);
+size_t run_special_number_unit_tests(void);
 
 #endif // SPECIAL_NUMBER_UNIT_TESTS_H

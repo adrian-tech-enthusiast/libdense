@@ -15,15 +15,21 @@ gradients follow the paper on back-propagation by
   hand, and the backward pass with finite differences.
 - **Your own random numbers:** `dense_layer_init()` draws the weights from a function you pass, so
   the library holds no global state, and the same numbers give the same weights.
-- **Many rows at once:** `dense_layer_forward_rows()` and `dense_layer_backward_rows()` run the
-  layer over each row of a block. The gradients of the weights and the bias are summed over the
-  rows. Both calculate several sums at once, and each sum still adds its products in the order of
-  the formula. So a row gives the same bits alone and beside others.
-- **Several threads** can use one layer at the same time, each with its own arrays, as long as
-  nobody changes its weights.
+- **Many rows at once:** each pass takes a block of rows, and a single one is a block of 1. The
+  gradients of the weights and the bias are summed over the rows. Both passes calculate several sums
+  at once, and each sum still adds its products in the order of the formula. So a row gives the same
+  bits alone and beside others.
+- **One list for a training:** the layer has the gradient of its weights and of its bias itself, and
+  `dense_layer_list_parameters()` lists each array with its name, its gradient and its size. An
+  optimizer needs nothing else of the layer.
+- **Names in place of an order:** the sizes of a layer and the arrays of a pass stand in structs, so
+  no two of them change places without a word.
+- **Several threads** can send rows forward through one layer at the same time, each with its own
+  arrays. A thread that trains needs a layer of its own, because the backward pass writes the
+  gradient into the layer.
 - **Wrong calls are refused:** a call whose result would be written over a value that is still
-  needed returns 1 and writes nothing. When the generator of the first weights leaves its range,
-  the call returns 1 and all parameters are 0.
+  needed writes nothing, and its status says what is wrong. When the generator of the first weights
+  leaves its range, all parameters are 0.
 - **Double precision** throughout.
 
 ## Standards and papers
@@ -46,34 +52,39 @@ What is different:
 
 ## Requirements
 
-You need a C compiler, such as `gcc` or `clang`. This library comes first:
+You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.3.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.0.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [libparameter](https://github.com/adrian-tech-enthusiast/libparameter#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/libparameter/releases/tag/v1.0.0) or later | makes the list of the parameters, and has the functions for it |
+| [libprng](https://github.com/adrian-tech-enthusiast/libprng#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/libprng/releases/tag/v4.0.0) or later | draws the first weights between two limits from the numbers of your generator |
 
 The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program that
 uses libdense doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.9.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.9.0) or later | has the loops over arrays of numbers, and adds up the products of many rows |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.0.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.0.0) or later | has the loops over arrays of numbers, and adds up the products of many rows |
 
-Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest) and
-[libprng](https://github.com/adrian-tech-enthusiast/libprng), and `.github/build.sh` fetches them.
+Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
+`.github/build.sh` fetches it.
 
 ## Installation
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdense/releases). These commands
-install version 4.1.0:
+install version 5.0.0:
 
-1. Download the library and its header:
+1. Download the library and its two headers:
 
    ```bash
-   VERSION=v4.1.0
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/libdense/releases/download/$VERSION/libdense.so -o /usr/local/lib/libdense.so
-   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libdense/$VERSION/include/dense.h -o /usr/local/include/dense.h
+   VERSION=v5.0.0
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libdense/releases/download/$VERSION/libdense.so.5 -o /usr/local/lib/libdense.so.5
+   sudo ln -sf libdense.so.5 /usr/local/lib/libdense.so
+   for header in dense dense_status_codes; do
+     sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libdense/$VERSION/include/$header.h -o /usr/local/include/$header.h
+   done
    ```
 
 2. Tell the system where it is. The second command prints the path when it is found:
@@ -83,11 +94,11 @@ install version 4.1.0:
    ldconfig -p | grep libdense.so
    ```
 
-To put the library into your program instead, link `libdense.a` from the same release, and
-`liballocator.a` after it:
+To put the library into your program instead, link `libdense.a` from the same release, and the
+libraries that it needs after it:
 
 ```bash
-gcc -o my_program my_program.c libdense.a liballocator.a -lm
+gcc -o my_program my_program.c libdense.a libparameter.a libprng.a liballocator.a -lm
 ```
 
 To build the library yourself, clone the repository, run `.github/build.sh`, and then
@@ -102,43 +113,32 @@ instruction set of a 64-bit x86 machine. Without this option, the last digits ca
 It makes a layer, draws its weights, and runs one row through it:
 
 ```c
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <dense.h>
-
-/**
- * Give the next number in [0, 1). The same start gives the same numbers on every machine.
- */
-static double draw_uniform(void *state) {
-  uint64_t *place = state;
-  *place = (*place * 6364136223846793005U) + 1442695040888963407U;
-  uint64_t high_bits = *place >> 11;
-  return (double)high_bits / 9007199254740992.0;
-}
+#include <prng.h>
 
 int main(void) {
-  // Two inputs and two outputs.
-  struct dense_layer *layer = dense_layer_create(2, 2);
-  if (layer == NULL) {
-    fprintf(stderr, "Error: there is no memory for the layer.\n");
-    return EXIT_FAILURE;
+  const struct dense_shape shape = {.in_features = 2, .out_features = 2};
+  struct dense_layer *layer = NULL;
+  enum dense_status status = dense_layer_create(&shape, &layer);
+  struct prng prng = prng_start(42);
+  if (status == DENSE_OK) {
+    status = dense_layer_init(layer, prng_uniform, &prng);
   }
-  uint64_t state = 42;
   const double input[] = {1.0, 2.0};
   double output[2];
-  if (dense_layer_init(layer, draw_uniform, &state) != 0) {
-    fprintf(stderr, "Error: the generator gave a number outside of [0, 1).\n");
-    dense_layer_destroy(layer);
-    return EXIT_FAILURE;
+  const struct dense_forward_pass pass = {.input = input, .output = output, .row_count = 1};
+  if (status == DENSE_OK) {
+    status = dense_layer_forward(layer, &pass);
   }
-  if (dense_layer_forward(layer, input, output) != 0) {
-    fprintf(stderr, "Error: the layer refused the forward pass.\n");
-    dense_layer_destroy(layer);
+  dense_layer_destroy(&layer);
+  if (status != DENSE_OK) {
+    const char *reason = dense_status_text(status);
+    fprintf(stderr, "Error: %s\n", reason);
     return EXIT_FAILURE;
   }
   printf("output: %.6f %.6f\n", output[0], output[1]);
-  dense_layer_destroy(layer);
   return EXIT_SUCCESS;
 }
 ```
@@ -146,20 +146,23 @@ int main(void) {
 It prints:
 
 ```text
-output: -0.680014 0.245556
+output: -0.930802 1.455833
 ```
 
 ### Training a layer
 
 The layer learns `y = 2 * x0 - x1 + 0.5` from four rows. For each round, the forward pass gives the
 outputs, and the backward pass the gradients of the loss, which is half of the squared errors. Each
-weight then goes a small step against its gradient. The input is the data, so nobody needs its
-gradient: `d_input` is left out, and the backward pass skips it.
+parameter then goes a small step against its gradient: the list of the layer has both, for the
+weights and for the bias. The input is the data, so nobody needs its gradient: `d_input` is left
+out, and the backward pass skips it.
 
 ```c
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <dense.h>
+#include <parameter.h>
 
 /**
  * Do one round with four rows.
@@ -171,54 +174,52 @@ gradient: `d_input` is left out, and the backward pass skips it.
  * @param const double *target
  *   The output that each row should give.
  *
- * @return int
- *   0 on success; 1 when the layer refuses a pass.
+ * @return enum dense_status
+ *   DENSE_OK, or what the layer says when it refuses a pass.
  */
-static int train_once(struct dense_layer *layer, const double *input, const double *target) {
+static enum dense_status train_once(struct dense_layer *layer, const double *input, const double *target) {
   double output[4];
-  double d_output[4];
-  double d_weight[2];
-  double d_bias[1];
-  if (dense_layer_forward_rows(layer, input, output, 4) != 0) {
-    return 1;
+  const struct dense_forward_pass forward = {.input = input, .output = output, .row_count = 4};
+  enum dense_status status = dense_layer_forward(layer, &forward);
+  if (status != DENSE_OK) {
+    return status;
   }
-  for (int i = 0; i < 4; i++) {
+  double d_output[4];
+  for (size_t i = 0; i < 4; i++) {
     d_output[i] = output[i] - target[i];
   }
-  const struct dense_backward_pass pass = {
-    .input = input,
-    .d_output = d_output,
-    .d_weight = d_weight,
-    .d_bias = d_bias,
-  };
-  if (dense_layer_backward_rows(layer, &pass, 4) != 0) {
-    return 1;
+  const struct dense_backward_pass backward = {.input = input, .d_output = d_output, .row_count = 4};
+  status = dense_layer_backward(layer, &backward);
+  struct parameter_block blocks[2];
+  size_t block_count = dense_layer_list_parameters(layer, blocks, 2);
+  for (size_t i = 0; i < block_count; i++) {
+    for (size_t j = 0; j < blocks[i].count; j++) {
+      blocks[i].values[j] -= 0.1 * blocks[i].gradient[j];
+    }
   }
-  double *weights = dense_layer_weights(layer);
-  double *bias = dense_layer_bias(layer);
-  weights[0] -= 0.1 * d_weight[0];
-  weights[1] -= 0.1 * d_weight[1];
-  bias[0] -= 0.1 * d_bias[0];
-  return 0;
+  return status;
 }
 
 int main(void) {
   const double input[] = {0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0};
   const double target[] = {0.5, -0.5, 2.5, 1.5};
-  struct dense_layer *layer = dense_layer_create(2, 1);
-  if (layer == NULL) {
-    fprintf(stderr, "Error: there is no memory for the layer.\n");
-    return EXIT_FAILURE;
+  const struct dense_shape shape = {.in_features = 2, .out_features = 1};
+  struct dense_layer *layer = NULL;
+  enum dense_status status = dense_layer_create(&shape, &layer);
+  for (int round = 0; round < 500 && status == DENSE_OK; round++) {
+    status = train_once(layer, input, target);
   }
-  int status = 0;
-  for (int round = 0; round < 500; round++) {
-    status += train_once(layer, input, target);
+  if (status != DENSE_OK) {
+    const char *reason = dense_status_text(status);
+    fprintf(stderr, "Error: %s\n", reason);
+    dense_layer_destroy(&layer);
+    return EXIT_FAILURE;
   }
   const double *weights = dense_layer_weights(layer);
   const double *bias = dense_layer_bias(layer);
   printf("y = %.4f * x0 + %.4f * x1 + %.4f\n", weights[0], weights[1], bias[0]);
-  dense_layer_destroy(layer);
-  return (status == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  dense_layer_destroy(&layer);
+  return EXIT_SUCCESS;
 }
 ```
 
@@ -230,10 +231,10 @@ y = 2.0000 * x0 + -1.0000 * x1 + 0.5000
 
 ### Compiling
 
-Save an example as `my_program.c`, and link it with both libraries:
+Save an example as `my_program.c`, and link it with the libraries:
 
 ```bash
-gcc -o my_program my_program.c -ldense -lallocator -lm
+gcc -o my_program my_program.c -ldense -lparameter -lprng -lallocator -lm
 ```
 
 ## API
@@ -242,29 +243,35 @@ Each function is described in [`include/dense.h`](include/dense.h).
 
 | Function | What it does |
 |---|---|
-| `struct dense_layer* dense_layer_create(int in_features, int out_features)` | Creates a layer with the given shape, weights and bias zero-filled; NULL when a dimension is below 1, when the weights are larger than a `size_t` can say, or when the memory is missing. |
-| `void dense_layer_destroy(struct dense_layer *layer)` | Frees a layer; NULL does nothing. |
-| `int dense_layer_init(struct dense_layer *layer, dense_uniform_function uniform, void *state)` | Draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features)]` from the caller's generator, and sets the bias to 0. It refuses a generator that gives a number outside of `[0, 1)`; all parameters are 0 then. |
-| `int dense_layer_forward(const struct dense_layer *layer, const double *input, double *output)` | The forward pass `y = W x + b` for one row. |
-| `int dense_layer_forward_rows(const struct dense_layer *layer, const double *input, double *output, int rows)` | The same for each of the `rows` rows of a row-major block. |
-| `int dense_layer_backward(const struct dense_layer *layer, const struct dense_backward_pass *pass)` | The gradients of the input, the weights and the bias for one row. |
-| `int dense_layer_backward_rows(const struct dense_layer *layer, const struct dense_backward_pass *pass, int rows)` | The same for `rows` rows: the gradients of the weights and the bias are the sums over the rows. |
-| `int dense_layer_in_features(const struct dense_layer *layer)`, `int dense_layer_out_features(const struct dense_layer *layer)` | The shape of the layer; 0 for a NULL layer. |
-| `double* dense_layer_weights(struct dense_layer *layer)` | The `out_features x in_features` row-major weights, to read and to write; NULL for a NULL layer. |
-| `double* dense_layer_bias(struct dense_layer *layer)` | The `out_features` bias values, to read and to write; NULL for a NULL layer. |
+| `enum dense_status dense_layer_create(const struct dense_shape *shape, struct dense_layer **layer_out)` | creates a layer whose weights, bias and gradient are 0 |
+| `void dense_layer_destroy(struct dense_layer **layer)` | frees a layer, and sets your pointer to `NULL` |
+| `enum dense_status dense_layer_init(struct dense_layer *layer, prng_uniform_function uniform, void *context)` | draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features))` from your generator, and sets the bias and the gradient to 0 |
+| `enum dense_status dense_layer_reset(struct dense_layer *layer)` | sets the weights, the bias and the gradient to 0, as in a new layer |
+| `enum dense_status dense_layer_forward(const struct dense_layer *layer, const struct dense_forward_pass *pass)` | the forward pass `y = W x + b` for each row |
+| `enum dense_status dense_layer_backward(struct dense_layer *layer, const struct dense_backward_pass *pass)` | the gradient of the input for each row, and the gradients of the weights and the bias, summed over the rows, which the layer keeps |
+| `size_t dense_layer_list_parameters(struct dense_layer *layer, struct parameter_block *blocks_out, size_t room)` | lists the two blocks of a layer, `weight` and `bias`, each with its gradient. This is the way to change them |
+| `struct dense_shape dense_layer_shape(const struct dense_layer *layer)` | the shape of a layer |
+| `const double* dense_layer_weights(const struct dense_layer *layer)` | the weights, to read them: `out_features` rows of `in_features` |
+| `const double* dense_layer_bias(const struct dense_layer *layer)` | the bias, to read it: `out_features` values |
 
-A function that returns an `int` status gives 0 when it did its work. It gives 1 and writes
-nothing when a pointer is NULL where one is needed, when the number of rows is below 1 or so large
-that a `size_t` can't hold the size of an array, or when an array that it writes shares memory
-with another array of the call or with the layer. Only `dense_layer_init()` differs: it sets all
-parameters to 0 when it refuses a number of the generator.
+The structs give each thing its name:
 
-`struct dense_backward_pass` names the arrays of a backward pass:
-
-| Field | What it is |
+| Struct | Its fields |
 |---|---|
-| `input`, `d_output` | what goes in: the input of the forward pass, and the gradient of the loss with respect to the output |
-| `d_input`, `d_weight`, `d_bias` | what comes out: the gradients of the input, the weights and the bias. Only `d_input` may be `NULL`, and is skipped then |
+| `struct dense_shape` | `in_features` and `out_features` |
+| `struct dense_forward_pass` | `input`, `output` and `row_count` |
+| `struct dense_backward_pass` | `input`, `d_output` and `row_count`, and `d_input` for the gradient of the input. Without it, this gradient is skipped |
+
+[`include/dense_status_codes.h`](include/dense_status_codes.h) has every status, and
+`dense_status_text()`, which gives the sentence for one:
+
+| Status | When |
+|---|---|
+| `DENSE_OK` | it is done |
+| `DENSE_BAD_ARGUMENT` | a pointer is `NULL`, a count is 0, or an array that is written shares memory with another one of the call or of the layer |
+| `DENSE_NO_MEMORY` | there is no memory for a new layer |
+| `DENSE_TOO_LARGE` | no array can have so many numbers |
+| `DENSE_CALLBACK_FAILED` | the generator gave a number outside of `[0, 1)`; all parameters are 0 then |
 
 ## How it is built
 
@@ -273,13 +280,13 @@ table:
 
 | File | Its part |
 |---|---|
-| `layer.c` | the memory of a layer, and the way to its shape, its weights and its bias |
-| `layer_init.c` | the first weights, from the numbers of your generator |
+| `status_codes.c` | the sentence for each status |
+| `layer.c` | the memory of a layer, its first weights from the numbers of your generator, the list of its parameters, and the way to its shape, its weights and its bias |
 | `way.c` | the choice between the ways to calculate sums of products, for both passes, and the way for many sums side by side. The limits stand in `way.h`, each with its reason |
 | `forward.c` | the forward pass: the output |
 | `backward.c` | the backward pass: the gradients of the input, the weights and the bias |
 
-This is the way of `dense_layer_forward_rows()`:
+This is the way of `dense_layer_forward()`:
 
 1. It asks `layer.c` whether the arrays of so many rows are possible, and liballocator whether the
    output shares memory with the input or the layer.

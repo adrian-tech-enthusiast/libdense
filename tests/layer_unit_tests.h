@@ -21,12 +21,14 @@
 #ifndef LAYER_UNIT_TESTS_H
 #define LAYER_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of a layer's shape, and of its first weights.
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_layer_unit_tests(void);
+size_t run_layer_unit_tests(void);
 
 #endif // LAYER_UNIT_TESTS_H

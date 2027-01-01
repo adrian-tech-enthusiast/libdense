@@ -21,12 +21,14 @@
 #ifndef SHARED_MEMORY_UNIT_TESTS_H
 #define SHARED_MEMORY_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of calls whose arrays share memory.
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_shared_memory_unit_tests(void);
+size_t run_shared_memory_unit_tests(void);
 
 #endif // SHARED_MEMORY_UNIT_TESTS_H

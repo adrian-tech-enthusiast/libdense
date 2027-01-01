@@ -21,12 +21,14 @@
 #ifndef KNOWN_ANSWER_UNIT_TESTS_H
 #define KNOWN_ANSWER_UNIT_TESTS_H
 
+#include <stddef.h>
+
 /**
  * Run the tests of both passes with numbers that were calculated by hand.
  *
- * @return int
- *   EXIT_SUCCESS when every check passed, otherwise EXIT_FAILURE.
+ * @return size_t
+ *   The number of failed checks.
  */
-int run_known_answer_unit_tests(void);
+size_t run_known_answer_unit_tests(void);
 
 #endif // KNOWN_ANSWER_UNIT_TESTS_H

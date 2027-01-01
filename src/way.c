@@ -18,20 +18,21 @@
  * @brief The choice between the ways to calculate sums of products, and the way for many of them.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <num.h>
 #include "way.h"
 
 /** {@inheritdoc} */
 enum dense_way dense_internal_choose_way(const struct dense_sums_shape *shape) {
-  int is_transposed = (shape->transposed_row_count != 0);
-  if (is_transposed == 0 && shape->product_count == 1) {
+  bool is_transposed = (shape->transposed_row_count != 0);
+  if (!is_transposed && shape->product_count == 1) {
     return DENSE_WAY_SINGLE_PRODUCTS;
   }
   if (shape->sum_count < DENSE_MIN_SUMS) {
     return DENSE_WAY_ONE_BY_ONE;
   }
-  if (is_transposed != 0 && shape->transposed_row_count < DENSE_MIN_TRANSPOSED_ROWS) {
+  if (is_transposed && shape->transposed_row_count < DENSE_MIN_TRANSPOSED_ROWS) {
     return DENSE_WAY_ONE_BY_ONE;
   }
   return DENSE_WAY_SIDE_BY_SIDE;
