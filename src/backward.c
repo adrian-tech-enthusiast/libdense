@@ -115,7 +115,7 @@ static inline void write_sums(enum dense_way way, const struct num_multiples *mu
       write_single_products(multiples, sums, count);
       break;
     case DENSE_WAY_SIDE_BY_SIDE:
-      num_fill(0.0, sums, count);
+      num_clear(sums, count);
       dense_internal_add_side_by_side(multiples, sums, count);
       break;
     case DENSE_WAY_ONE_BY_ONE:
@@ -165,7 +165,7 @@ static void write_weight_gradient(struct dense_layer *layer, const struct dense_
  */
 static void write_bias_gradient(struct dense_layer *layer, const struct dense_backward_pass *pass) {
   size_t out_features = layer->shape.out_features;
-  num_fill(0.0, layer->bias_gradient, out_features);
+  num_clear(layer->bias_gradient, out_features);
   for (size_t t = 0; t < pass->row_count; t++) {
     num_add(layer->bias_gradient, &pass->d_output[t * out_features], layer->bias_gradient, out_features);
   }
