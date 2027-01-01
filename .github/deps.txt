@@ -4,3 +4,4 @@ liballocator next public
 libparameter next public
 libprng next public
 libtest v3.4.0 public tests
+libgradientcheck next public tests
