@@ -24,6 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <allocator.h>
+#include <allocator_arrays.h>
 #include <num.h>
 #include <parameter.h>
 #include <prng.h>
@@ -40,6 +41,11 @@ _Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdense needs the us
  * The most numbers that an array can have.
  */
 #define MOST_VALUES (SIZE_MAX / sizeof(double))
+
+/**
+ * How many arrays a layer has.
+ */
+#define ARRAY_COUNT 4
 
 /** {@inheritdoc} */
 enum dense_status dense_internal_check_rows(const struct dense_layer *layer, size_t row_count) {
@@ -68,6 +74,23 @@ static enum dense_status check_shape(const struct dense_shape *shape) {
 }
 
 /**
+ * List the arrays of a layer with their sizes. Whatever is done with all of them goes through this
+ * list, so another array needs one line here.
+ *
+ * @param struct dense_layer *layer
+ *   The layer, whose sizes are set.
+ * @param struct allocator_array arrays_out[static ARRAY_COUNT]
+ *   Receives the list.
+ */
+static void list_arrays(struct dense_layer *layer, struct allocator_array arrays_out[static ARRAY_COUNT]) {
+  size_t out_features = layer->shape.out_features;
+  arrays_out[0] = (struct allocator_array){.doubles = &layer->weights, .count = layer->weight_count};
+  arrays_out[1] = (struct allocator_array){.doubles = &layer->bias, .count = out_features};
+  arrays_out[2] = (struct allocator_array){.doubles = &layer->weight_gradient, .count = layer->weight_count};
+  arrays_out[3] = (struct allocator_array){.doubles = &layer->bias_gradient, .count = out_features};
+}
+
+/**
  * Get the memory of a layer, with every number 0.
  *
  * @param const struct dense_shape *shape
@@ -84,15 +107,12 @@ static struct dense_layer* get_memory(const struct dense_shape *shape) {
   layer->shape = *shape;
   layer->weight_count = shape->in_features * shape->out_features;
   layer->most_rows = MOST_VALUES / num_larger_size(shape->in_features, shape->out_features);
-  layer->weights = allocator_allocate_zeroed(layer->weight_count, sizeof(double));
-  layer->bias = allocator_allocate_zeroed(shape->out_features, sizeof(double));
-  layer->weight_gradient = allocator_allocate_zeroed(layer->weight_count, sizeof(double));
-  layer->bias_gradient = allocator_allocate_zeroed(shape->out_features, sizeof(double));
 
   // The parameters are 0, so a layer that nobody gave weights computes nothing by accident.
-  bool has_values = (layer->weights != NULL && layer->bias != NULL);
-  bool has_gradient = (layer->weight_gradient != NULL && layer->bias_gradient != NULL);
-  if (!has_values || !has_gradient) {
+  struct allocator_array arrays[ARRAY_COUNT];
+  list_arrays(layer, arrays);
+  enum allocator_status status = allocator_create_arrays(arrays, ARRAY_COUNT);
+  if (status != ALLOCATOR_OK) {
     dense_layer_destroy(&layer);
   }
   return layer;
@@ -120,10 +140,9 @@ void dense_layer_destroy(struct dense_layer **layer) {
   if (layer == NULL || *layer == NULL) {
     return;
   }
-  allocator_free((*layer)->weights);
-  allocator_free((*layer)->bias);
-  allocator_free((*layer)->weight_gradient);
-  allocator_free((*layer)->bias_gradient);
+  struct allocator_array arrays[ARRAY_COUNT];
+  list_arrays(*layer, arrays);
+  allocator_free_arrays(arrays, ARRAY_COUNT);
   allocator_free(*layer);
   *layer = NULL;
 }
@@ -135,10 +154,11 @@ void dense_layer_destroy(struct dense_layer **layer) {
  *   The layer.
  */
 static void clear_layer(struct dense_layer *layer) {
-  num_clear(layer->weights, layer->weight_count);
-  num_clear(layer->bias, layer->shape.out_features);
-  num_clear(layer->weight_gradient, layer->weight_count);
-  num_clear(layer->bias_gradient, layer->shape.out_features);
+  struct allocator_array arrays[ARRAY_COUNT];
+  list_arrays(layer, arrays);
+  for (size_t i = 0; i < ARRAY_COUNT; i++) {
+    num_clear(*arrays[i].doubles, arrays[i].count);
+  }
 }
 
 /** {@inheritdoc} */
