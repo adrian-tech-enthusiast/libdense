@@ -64,14 +64,16 @@ struct refused_shape {
 };
 
 /**
- * The shapes. A size_t can't hold the size of the weights of the last three: there are more than it
- * can count bytes for, or the product of the two sizes wraps around and looks small.
+ * The shapes. No array can hold the weights of the last five: there are more than PTRDIFF_MAX bytes
+ * have room for, or the product of the two sizes wraps around and looks small.
  */
 static const struct refused_shape refused_shapes[] = {
   {"no inputs", {.in_features = 0, .out_features = 2}, DENSE_BAD_ARGUMENT},
   {"no outputs", {.in_features = 2, .out_features = 0}, DENSE_BAD_ARGUMENT},
-  {"one input more than an array can have", {.in_features = (SIZE_MAX / sizeof(double)) + 1, .out_features = 1}, DENSE_TOO_LARGE},
-  {"one output more than an array can have", {.in_features = 1, .out_features = (SIZE_MAX / sizeof(double)) + 1}, DENSE_TOO_LARGE},
+  {"one input more than an array can have", {.in_features = ((size_t)PTRDIFF_MAX / sizeof(double)) + 1, .out_features = 1}, DENSE_TOO_LARGE},
+  {"one output more than an array can have", {.in_features = 1, .out_features = ((size_t)PTRDIFF_MAX / sizeof(double)) + 1}, DENSE_TOO_LARGE},
+  {"inputs that went below 0", {.in_features = (size_t)(3 - 4), .out_features = 2}, DENSE_TOO_LARGE},
+  {"outputs that went below 0", {.in_features = 2, .out_features = (size_t)(3 - 4)}, DENSE_TOO_LARGE},
   {"two sizes whose product wraps around to 0", {.in_features = (SIZE_MAX / 2) + 1, .out_features = 2}, DENSE_TOO_LARGE},
 };
 
@@ -115,8 +117,8 @@ static size_t check_destroyed_layer(void) {
 }
 
 /**
- * Check the shape of a new layer, its parameters, and how many rows it takes: 2^64 bytes less one
- * hold 2^61 values less one, and the rows of the input and those of the output have to fit into
+ * Check the shape of a new layer, its parameters, and how many rows it takes: 2^63 bytes less one
+ * hold 2^60 values less one, and the rows of the input and those of the output have to fit into
  * that.
  *
  * @param const struct dense_shape *shape
@@ -161,9 +163,9 @@ static size_t check_new_layers(void) {
   static const struct dense_shape smallest = {.in_features = 1, .out_features = 1};
   static const struct dense_shape wide = {.in_features = 2, .out_features = 3};
   static const struct dense_shape narrow = {.in_features = 5, .out_features = 4};
-  size_t failure_count = check_new_layer(&smallest, 2305843009213693951U);
-  failure_count += check_new_layer(&wide, 768614336404564650U);
-  return failure_count + check_new_layer(&narrow, 461168601842738790U);
+  size_t failure_count = check_new_layer(&smallest, 1152921504606846975U);
+  failure_count += check_new_layer(&wide, 384307168202282325U);
+  return failure_count + check_new_layer(&narrow, 230584300921369395U);
 }
 
 /**
@@ -246,6 +248,41 @@ static size_t check_same_numbers(void) {
 }
 
 /**
+ * Check that a layer that is created with its weights has those that dense_layer_init() gives, bit
+ * for bit, and that its bias and its gradient are 0.
+ *
+ * @return size_t
+ *   How many checks failed.
+ */
+static size_t check_drawn_layer(void) {
+  struct dense_layer *expected = create_zero_layer(2, 3);
+  if (expected == NULL) {
+    return 1;
+  }
+  static const double numbers[] = {0.2, 0.4, 0.6, 0.8, 0.1, 0.9};
+  struct unit_test_planned_numbers planned = {.numbers = numbers, .count = 6, .given_count = 0};
+  enum dense_status init_status = dense_layer_init(expected, unit_test_next_number, &planned);
+
+  // The six numbers begin again.
+  const struct dense_shape shape = {.in_features = 2, .out_features = 3};
+  struct dense_layer *drawn = NULL;
+  enum dense_status status = dense_layer_create_drawn(&shape, unit_test_next_number, &planned, &drawn);
+  size_t failure_count = unit_test_report("dense_layer_create_drawn()", "takes one number for each weight", init_status == DENSE_OK && status == DENSE_OK && planned.given_count == 12);
+  if (status == DENSE_OK) {
+    static const double zeros[6] = {0.0};
+    struct layer_arrays arrays = find_arrays(drawn);
+    const double *expected_weights = dense_layer_weights(expected);
+    failure_count += unit_test_identical("the weights of a layer that is created with them", arrays.weights, expected_weights, 6);
+    failure_count += unit_test_identical("the bias beside them", arrays.bias, zeros, 3);
+    failure_count += unit_test_identical("the gradient of the weights beside them", arrays.d_weight, zeros, 6);
+    failure_count += unit_test_identical("the gradient of the bias beside them", arrays.d_bias, zeros, 3);
+  }
+  dense_layer_destroy(&expected);
+  dense_layer_destroy(&drawn);
+  return failure_count;
+}
+
+/**
  * Check that the weights and the bias of the list can be written, and that the passes use the new
  * ones.
  *
@@ -288,6 +325,7 @@ size_t run_layer_unit_tests(void) {
   // The outputs would give a range up to 1.
   failure_count += check_first_weights(4, 0.5);
   failure_count += check_same_numbers();
+  failure_count += check_drawn_layer();
   failure_count += check_new_parameters();
   return failure_count;
 }

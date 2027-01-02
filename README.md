@@ -13,8 +13,8 @@ gradients follow the paper on back-propagation by
 
 - **Known answers and gradient checks:** the tests compare the forward pass with values computed by
   hand, and the backward pass with finite differences.
-- **Your own random numbers:** `dense_layer_init()` draws the weights from a function you pass, so
-  the library holds no global state, and the same numbers give the same weights.
+- **Your own random numbers:** `dense_layer_create_drawn()` draws the weights from a function you
+  pass, so the library holds no global state, and the same numbers give the same weights.
 - **Many rows at once:** each pass takes a block of rows, and a single one is a block of 1. The
   gradients of the weights and the bias are summed over the rows. Both passes calculate several sums
   at once, and each sum still adds its products in the order of the formula. So a row gives the same
@@ -58,16 +58,16 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.2.2](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.2.2) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
-| [libparameter](https://github.com/adrian-tech-enthusiast/libparameter#installation) | [1.0.1](https://github.com/adrian-tech-enthusiast/libparameter/releases/tag/v1.0.1) or later | makes the list of the parameters, and has the functions for it |
-| [libprng](https://github.com/adrian-tech-enthusiast/libprng#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/libprng/releases/tag/v4.0.0) or later | draws the first weights between two limits from the numbers of your generator |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.3.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [libparameter](https://github.com/adrian-tech-enthusiast/libparameter#installation) | [1.0.3](https://github.com/adrian-tech-enthusiast/libparameter/releases/tag/v1.0.3) or later | makes the list of the parameters, and has the functions for it |
+| [libprng](https://github.com/adrian-tech-enthusiast/libprng#installation) | [4.1.1](https://github.com/adrian-tech-enthusiast/libprng/releases/tag/v4.1.1) or later | draws the first weights between two limits from the numbers of your generator |
 
 The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program that
 uses libdense doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.0) or later | has the loops over arrays of numbers, and adds up the products of many rows |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.1](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.1) or later | has the loops over arrays of numbers, and adds up the products of many rows |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
 `.github/build.sh` fetches it.
@@ -76,12 +76,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdense/releases). These commands
-install version 5.1.1:
+install version 5.2.0:
 
 1. Download the library and its two headers:
 
    ```bash
-   VERSION=v5.1.1
+   VERSION=v5.2.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libdense/releases/download/$VERSION/libdense.so.5 -o /usr/local/lib/libdense.so.5
    sudo ln -sf libdense.so.5 /usr/local/lib/libdense.so
    for header in dense dense_status_codes; do
@@ -112,7 +112,7 @@ instruction set of a 64-bit x86 machine. Without this option, the last digits ca
 
 ### Example
 
-It makes a layer, draws its weights, and runs one row through it:
+It makes a layer with its first weights, and runs one row through it:
 
 ```c
 #include <stdio.h>
@@ -123,11 +123,8 @@ It makes a layer, draws its weights, and runs one row through it:
 int main(void) {
   const struct dense_shape shape = {.in_features = 2, .out_features = 2};
   struct dense_layer *layer = NULL;
-  enum dense_status status = dense_layer_create(&shape, &layer);
   struct prng prng = prng_start(42);
-  if (status == DENSE_OK) {
-    status = dense_layer_init(layer, prng_uniform, &prng);
-  }
+  enum dense_status status = dense_layer_create_drawn(&shape, prng_uniform, &prng, &layer);
   const double input[] = {1.0, 2.0};
   double output[2];
   const struct dense_forward_pass pass = {.input = input, .output = output, .row_count = 1};
@@ -257,7 +254,8 @@ Each function is described in [`include/dense.h`](include/dense.h).
 
 | Function | What it does |
 |---|---|
-| `enum dense_status dense_layer_create(const struct dense_shape *shape, struct dense_layer **layer_out)` | creates a layer whose weights, bias and gradient are 0 |
+| `enum dense_status dense_layer_create_drawn(const struct dense_shape *shape, prng_uniform_function uniform, void *context, struct dense_layer **layer_out)` | creates a layer with its first weights, which `dense_layer_init()` draws |
+| `enum dense_status dense_layer_create(const struct dense_shape *shape, struct dense_layer **layer_out)` | creates a layer whose weights, bias and gradient are 0, for weights that come from somewhere else |
 | `void dense_layer_destroy(struct dense_layer **layer)` | frees a layer, and sets your pointer to `NULL` |
 | `enum dense_status dense_layer_init(struct dense_layer *layer, prng_uniform_function uniform, void *context)` | draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features))` from your generator, and sets the bias and the gradient to 0 |
 | `enum dense_status dense_layer_reset(struct dense_layer *layer)` | sets the weights, the bias and the gradient to 0, as in a new layer |
@@ -285,7 +283,7 @@ The structs give each thing its name:
 | `DENSE_OK` | it is done |
 | `DENSE_BAD_ARGUMENT` | a pointer is `NULL`, a count is 0, or an array that is written shares memory with another one of the call or of the layer |
 | `DENSE_NO_MEMORY` | there is no memory for a new layer |
-| `DENSE_TOO_LARGE` | no array can have so many numbers |
+| `DENSE_TOO_LARGE` | a count is too large, such as one that went below 0: no array can have so many numbers |
 | `DENSE_CALLBACK_FAILED` | the generator gave a number outside of `[0, 1)`; all parameters are 0 then |
 
 ## How it is built

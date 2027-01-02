@@ -17,12 +17,12 @@
  * @file dense.h
  * @brief The fully connected layer of neural networks: its output, and the gradients for training.
  *
- * A program creates a layer, gives it its first weights, and lets rows of numbers go through it:
- * forward for the output, and backward for the gradients:
+ * A program creates a layer with its first weights, and lets rows of numbers go through it: forward
+ * for the output, and backward for the gradients:
  *
  *   struct dense_shape shape = {.in_features = 3, .out_features = 2};
  *   struct dense_layer *layer = NULL;
- *   enum dense_status status = dense_layer_create(&shape, &layer);
+ *   enum dense_status status = dense_layer_create_drawn(&shape, prng_uniform, &generator, &layer);
  *   ...
  *   struct dense_forward_pass forward = {.input = input, .output = output, .row_count = 4};
  *   status = dense_layer_forward(layer, &forward);
@@ -97,8 +97,31 @@ struct dense_shape {
 };
 
 /**
- * Create a layer. Its weights, its bias and the gradient are 0: dense_layer_init() draws the first
- * weights.
+ * Create a layer with its first weights, ready for a training.
+ *
+ * It does what dense_layer_create() and dense_layer_init() do.
+ *
+ * @param const struct dense_shape *shape
+ *   The two sizes.
+ * @param prng_uniform_function uniform
+ *   The generator of the program, which gives numbers of 0 or more and less than 1. prng_uniform()
+ *   of libprng is one. It is called once for each weight, from the first one on.
+ * @param void *context
+ *   What the generator gets. It may be NULL when the generator needs nothing.
+ * @param struct dense_layer **layer_out
+ *   Receives the layer, which dense_layer_destroy() frees, or NULL after a refusal.
+ *
+ * @return enum dense_status
+ *   DENSE_OK, or the answer of one of the two functions.
+ */
+enum dense_status dense_layer_create_drawn(const struct dense_shape *shape, prng_uniform_function uniform, void *context, struct dense_layer **layer_out);
+
+/**
+ * Create a layer whose weights, bias and gradient are all 0, for weights that come from somewhere
+ * else.
+ *
+ * It gives 0 everywhere. Between other layers, a training can't start from here: the weights before
+ * it have a gradient of 0. dense_layer_create_drawn() gives a layer for that.
  *
  * @param const struct dense_shape *shape
  *   The two sizes.
@@ -108,8 +131,6 @@ struct dense_shape {
  * @return enum dense_status
  *   DENSE_OK, or why there is no layer: DENSE_BAD_ARGUMENT for a NULL pointer and for a size of 0,
  *   DENSE_TOO_LARGE, or DENSE_NO_MEMORY.
- *
- * @see dense_layer_init()
  */
 enum dense_status dense_layer_create(const struct dense_shape *shape, struct dense_layer **layer_out);
 
@@ -117,12 +138,14 @@ enum dense_status dense_layer_create(const struct dense_shape *shape, struct den
  * Free a layer, and set the pointer of the program to NULL.
  *
  * @param struct dense_layer **layer
- *   The address of the pointer. NULL is no mistake, and neither is a pointer that is NULL.
+ *   The address of the pointer. NULL is allowed, and so is a pointer that is NULL: nothing happens
+ *   then.
  */
 void dense_layer_destroy(struct dense_layer **layer);
 
 /**
- * Draw the first weights, and set the bias and the gradient to 0. Another call draws new ones.
+ * Draw new first weights, and set the bias and the gradient to 0: for another training with the
+ * same layer.
  *
  * The weights are uniform in [-1/sqrt(in_features), 1/sqrt(in_features)). This is formula 1 of
  * Glorot and Bengio, which they call a commonly used heuristic. It is not the initialization that

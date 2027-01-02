@@ -42,12 +42,13 @@ enum dense_status {
   DENSE_BAD_ARGUMENT = 1,
 
   /**
-   * There is no memory for the layer.
+   * There is not enough memory.
    */
   DENSE_NO_MEMORY = 2,
 
   /**
-   * A size_t can't hold the size of an array with so many numbers.
+   * No array can have so many numbers: it has PTRDIFF_MAX bytes at most. A count that went below 0
+   * is one of these.
    */
   DENSE_TOO_LARGE = 3,
 
