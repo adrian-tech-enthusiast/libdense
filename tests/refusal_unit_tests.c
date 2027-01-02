@@ -460,6 +460,41 @@ static size_t check_init(void) {
 }
 
 /**
+ * Check what dense_layer_create_drawn() refuses: there is no layer then, and the generator is asked
+ * only when everything else is right.
+ *
+ * @return size_t
+ *   How many checks failed.
+ */
+static size_t check_create_drawn(void) {
+  struct dense_layer *other = create_zero_layer(1, 1);
+  if (other == NULL) {
+    return 1;
+  }
+  const struct dense_shape shape = {.in_features = INPUTS, .out_features = OUTPUTS};
+  const struct dense_shape no_inputs = {.in_features = 0, .out_features = OUTPUTS};
+  static const double numbers[OUTPUTS * INPUTS] = {0.25, 0.25, 0.25, 0.25, 0.25, 1.0};
+  struct unit_test_planned_numbers planned = {.numbers = numbers, .count = OUTPUTS * INPUTS, .given_count = 0};
+  struct dense_layer *layer = other;
+  enum dense_status status = dense_layer_create_drawn(NULL, unit_test_next_number, &planned, &layer);
+  size_t failure_count = unit_test_report("dense_layer_create_drawn() refuses", "no shape", status == DENSE_BAD_ARGUMENT && layer == NULL);
+  layer = other;
+  status = dense_layer_create_drawn(&no_inputs, unit_test_next_number, &planned, &layer);
+  failure_count += unit_test_report("dense_layer_create_drawn() refuses", "a size of 0", status == DENSE_BAD_ARGUMENT && layer == NULL);
+  status = dense_layer_create_drawn(&shape, unit_test_next_number, &planned, NULL);
+  failure_count += unit_test_report("dense_layer_create_drawn() refuses", "no place for the layer", status == DENSE_BAD_ARGUMENT);
+  failure_count += unit_test_report("dense_layer_create_drawn()", "asks for no number before", planned.given_count == 0);
+  layer = other;
+  status = dense_layer_create_drawn(&shape, NULL, NULL, &layer);
+  failure_count += unit_test_report("dense_layer_create_drawn() refuses", "no generator", status == DENSE_BAD_ARGUMENT && layer == NULL);
+  layer = other;
+  status = dense_layer_create_drawn(&shape, unit_test_next_number, &planned, &layer);
+  failure_count += unit_test_report("dense_layer_create_drawn() refuses", "a last number of 1", status == DENSE_CALLBACK_FAILED && layer == NULL);
+  dense_layer_destroy(&other);
+  return failure_count;
+}
+
+/**
  * Check what the functions that give a part of a layer say without a layer.
  *
  * @return size_t
@@ -483,6 +518,7 @@ size_t run_refusal_unit_tests(void) {
   failure_count += check_refused_additions();
   failure_count += check_shared_weights();
   failure_count += check_init();
+  failure_count += check_create_drawn();
   failure_count += check_missing_layer();
   return failure_count;
 }
