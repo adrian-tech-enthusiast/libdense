@@ -13,8 +13,8 @@ gradients follow the paper on back-propagation by
 
 - **Known answers and gradient checks:** the tests compare the forward pass with values computed by
   hand, and the backward pass with finite differences.
-- **Your own random numbers:** `dense_layer_init()` draws the weights from a function you pass, so
-  the library holds no global state, and the same numbers give the same weights.
+- **Your own random numbers:** `dense_layer_create_drawn()` draws the weights from a function you
+  pass, so the library holds no global state, and the same numbers give the same weights.
 - **Many rows at once:** each pass takes a block of rows, and a single one is a block of 1. The
   gradients of the weights and the bias are summed over the rows. Both passes calculate several sums
   at once, and each sum still adds its products in the order of the formula. So a row gives the same
@@ -112,7 +112,7 @@ instruction set of a 64-bit x86 machine. Without this option, the last digits ca
 
 ### Example
 
-It makes a layer, draws its weights, and runs one row through it:
+It makes a layer with its first weights, and runs one row through it:
 
 ```c
 #include <stdio.h>
@@ -123,11 +123,8 @@ It makes a layer, draws its weights, and runs one row through it:
 int main(void) {
   const struct dense_shape shape = {.in_features = 2, .out_features = 2};
   struct dense_layer *layer = NULL;
-  enum dense_status status = dense_layer_create(&shape, &layer);
   struct prng prng = prng_start(42);
-  if (status == DENSE_OK) {
-    status = dense_layer_init(layer, prng_uniform, &prng);
-  }
+  enum dense_status status = dense_layer_create_drawn(&shape, prng_uniform, &prng, &layer);
   const double input[] = {1.0, 2.0};
   double output[2];
   const struct dense_forward_pass pass = {.input = input, .output = output, .row_count = 1};
@@ -257,7 +254,8 @@ Each function is described in [`include/dense.h`](include/dense.h).
 
 | Function | What it does |
 |---|---|
-| `enum dense_status dense_layer_create(const struct dense_shape *shape, struct dense_layer **layer_out)` | creates a layer whose weights, bias and gradient are 0 |
+| `enum dense_status dense_layer_create_drawn(const struct dense_shape *shape, prng_uniform_function uniform, void *context, struct dense_layer **layer_out)` | creates a layer with its first weights, which `dense_layer_init()` draws |
+| `enum dense_status dense_layer_create(const struct dense_shape *shape, struct dense_layer **layer_out)` | creates a layer whose weights, bias and gradient are 0, for weights that come from somewhere else |
 | `void dense_layer_destroy(struct dense_layer **layer)` | frees a layer, and sets your pointer to `NULL` |
 | `enum dense_status dense_layer_init(struct dense_layer *layer, prng_uniform_function uniform, void *context)` | draws the weights uniform in `[-1/sqrt(in_features), 1/sqrt(in_features))` from your generator, and sets the bias and the gradient to 0 |
 | `enum dense_status dense_layer_reset(struct dense_layer *layer)` | sets the weights, the bias and the gradient to 0, as in a new layer |

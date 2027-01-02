@@ -136,6 +136,19 @@ enum dense_status dense_layer_create(const struct dense_shape *shape, struct den
 }
 
 /** {@inheritdoc} */
+enum dense_status dense_layer_create_drawn(const struct dense_shape *shape, prng_uniform_function uniform, void *context, struct dense_layer **layer_out) {
+  enum dense_status status = dense_layer_create(shape, layer_out);
+  if (status != DENSE_OK) {
+    return status;
+  }
+  status = dense_layer_init(*layer_out, uniform, context);
+  if (status != DENSE_OK) {
+    dense_layer_destroy(layer_out);
+  }
+  return status;
+}
+
+/** {@inheritdoc} */
 void dense_layer_destroy(struct dense_layer **layer) {
   if (layer == NULL || *layer == NULL) {
     return;

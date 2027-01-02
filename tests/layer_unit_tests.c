@@ -246,6 +246,41 @@ static size_t check_same_numbers(void) {
 }
 
 /**
+ * Check that a layer that is created with its weights has those that dense_layer_init() gives, bit
+ * for bit, and that its bias and its gradient are 0.
+ *
+ * @return size_t
+ *   How many checks failed.
+ */
+static size_t check_drawn_layer(void) {
+  struct dense_layer *expected = create_zero_layer(2, 3);
+  if (expected == NULL) {
+    return 1;
+  }
+  static const double numbers[] = {0.2, 0.4, 0.6, 0.8, 0.1, 0.9};
+  struct unit_test_planned_numbers planned = {.numbers = numbers, .count = 6, .given_count = 0};
+  enum dense_status init_status = dense_layer_init(expected, unit_test_next_number, &planned);
+
+  // The six numbers begin again.
+  const struct dense_shape shape = {.in_features = 2, .out_features = 3};
+  struct dense_layer *drawn = NULL;
+  enum dense_status status = dense_layer_create_drawn(&shape, unit_test_next_number, &planned, &drawn);
+  size_t failure_count = unit_test_report("dense_layer_create_drawn()", "takes one number for each weight", init_status == DENSE_OK && status == DENSE_OK && planned.given_count == 12);
+  if (status == DENSE_OK) {
+    static const double zeros[6] = {0.0};
+    struct layer_arrays arrays = find_arrays(drawn);
+    const double *expected_weights = dense_layer_weights(expected);
+    failure_count += unit_test_identical("the weights of a layer that is created with them", arrays.weights, expected_weights, 6);
+    failure_count += unit_test_identical("the bias beside them", arrays.bias, zeros, 3);
+    failure_count += unit_test_identical("the gradient of the weights beside them", arrays.d_weight, zeros, 6);
+    failure_count += unit_test_identical("the gradient of the bias beside them", arrays.d_bias, zeros, 3);
+  }
+  dense_layer_destroy(&expected);
+  dense_layer_destroy(&drawn);
+  return failure_count;
+}
+
+/**
  * Check that the weights and the bias of the list can be written, and that the passes use the new
  * ones.
  *
@@ -288,6 +323,7 @@ size_t run_layer_unit_tests(void) {
   // The outputs would give a range up to 1.
   failure_count += check_first_weights(4, 0.5);
   failure_count += check_same_numbers();
+  failure_count += check_drawn_layer();
   failure_count += check_new_parameters();
   return failure_count;
 }

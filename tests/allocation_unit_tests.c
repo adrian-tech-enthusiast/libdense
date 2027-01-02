@@ -59,6 +59,29 @@ static enum allocator_job_result create_layer(void *context) {
 }
 
 /**
+ * Create a layer with its first weights, which need no memory of their own.
+ *
+ * @param void *context
+ *   Not used.
+ *
+ * @return enum allocator_job_result
+ *   How the job ended.
+ */
+static enum allocator_job_result create_drawn_layer(void *context) {
+  (void)context;
+  const struct dense_shape shape = {.in_features = 2, .out_features = 1};
+  static const double draw = 0.75;
+  struct unit_test_planned_numbers planned = {.numbers = &draw, .count = 1, .given_count = 0};
+  struct dense_layer *layer = NULL;
+  enum dense_status status = dense_layer_create_drawn(&shape, unit_test_next_number, &planned, &layer);
+  if (status == DENSE_NO_MEMORY && layer == NULL && planned.given_count == 0) {
+    return ALLOCATOR_JOB_FAILED;
+  }
+  dense_layer_destroy(&layer);
+  return (status == DENSE_OK && planned.given_count == 2) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
+}
+
+/**
  * Create a layer, draw its weights, run both passes and set it back, which need no memory: 0.75
  * becomes a weight of 0.25 * sqrt(2), so the output is 3 times as much.
  *
@@ -115,6 +138,7 @@ static size_t check_job(const char *subject, allocator_job_function job) {
 /** {@inheritdoc} */
 size_t run_allocation_unit_tests(void) {
   size_t failure_count = check_job("dense_layer_create()", create_layer);
+  failure_count += check_job("dense_layer_create_drawn()", create_drawn_layer);
   failure_count += check_job("dense_layer_create() and all passes", run_passes);
   return failure_count;
 }
