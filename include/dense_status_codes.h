@@ -42,7 +42,7 @@ enum dense_status {
   DENSE_BAD_ARGUMENT = 1,
 
   /**
-   * There is no memory for the layer.
+   * There is not enough memory.
    */
   DENSE_NO_MEMORY = 2,
 

@@ -54,13 +54,13 @@ struct status_test {
  * Every status, and the numbers right before and behind them, which are none.
  */
 static const struct status_test status_tests[] = {
-  {"the sentence for DENSE_OK", DENSE_OK, "It is done."},
-  {"the sentence for DENSE_BAD_ARGUMENT", DENSE_BAD_ARGUMENT, "A pointer is NULL, a count is 0, or two arrays share memory."},
-  {"the sentence for DENSE_NO_MEMORY", DENSE_NO_MEMORY, "There is no memory for the layer."},
+  {"the sentence for DENSE_OK", DENSE_OK, "It worked."},
+  {"the sentence for DENSE_BAD_ARGUMENT", DENSE_BAD_ARGUMENT, "The call is wrong: a pointer is NULL, a count is 0, or two arrays share memory."},
+  {"the sentence for DENSE_NO_MEMORY", DENSE_NO_MEMORY, "There is not enough memory."},
   {"the sentence for DENSE_TOO_LARGE", DENSE_TOO_LARGE, "An array with so many numbers is too large."},
-  {"the sentence for DENSE_CALLBACK_FAILED", DENSE_CALLBACK_FAILED, "The generator gave a number that isn't in [0, 1)."},
-  {"the sentence for the number behind them", (enum dense_status)(DENSE_CALLBACK_FAILED + 1), "This isn't a status of libdense."},
-  {"the sentence for the number before them", (enum dense_status)-1, "This isn't a status of libdense."},
+  {"the sentence for DENSE_CALLBACK_FAILED", DENSE_CALLBACK_FAILED, "The generator gave a number that isn't 0 or more and less than 1."},
+  {"the sentence for the number behind them", (enum dense_status)(DENSE_CALLBACK_FAILED + 1), "This number is no status of libdense."},
+  {"the sentence for the number before them", (enum dense_status)-1, "This number is no status of libdense."},
 };
 
 /** {@inheritdoc} */
