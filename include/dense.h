@@ -117,7 +117,8 @@ enum dense_status dense_layer_create(const struct dense_shape *shape, struct den
  * Free a layer, and set the pointer of the program to NULL.
  *
  * @param struct dense_layer **layer
- *   The address of the pointer. NULL is no mistake, and neither is a pointer that is NULL.
+ *   The address of the pointer. NULL is allowed, and so is a pointer that is NULL: nothing happens
+ *   then.
  */
 void dense_layer_destroy(struct dense_layer **layer);
 
