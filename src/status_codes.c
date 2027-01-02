@@ -30,7 +30,7 @@ const char* dense_status_text(enum dense_status status) {
     case DENSE_NO_MEMORY:
       return "There is not enough memory.";
     case DENSE_TOO_LARGE:
-      return "An array with so many numbers is too large.";
+      return "A count is too large: no array can have so many numbers.";
     case DENSE_CALLBACK_FAILED:
       return "The generator gave a number that isn't 0 or more and less than 1.";
     default:

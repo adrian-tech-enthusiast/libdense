@@ -283,7 +283,7 @@ The structs give each thing its name:
 | `DENSE_OK` | it is done |
 | `DENSE_BAD_ARGUMENT` | a pointer is `NULL`, a count is 0, or an array that is written shares memory with another one of the call or of the layer |
 | `DENSE_NO_MEMORY` | there is no memory for a new layer |
-| `DENSE_TOO_LARGE` | no array can have so many numbers |
+| `DENSE_TOO_LARGE` | a count is too large, such as one that went below 0: no array can have so many numbers |
 | `DENSE_CALLBACK_FAILED` | the generator gave a number outside of `[0, 1)`; all parameters are 0 then |
 
 ## How it is built

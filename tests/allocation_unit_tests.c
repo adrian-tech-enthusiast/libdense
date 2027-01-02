@@ -20,7 +20,9 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <allocator_counter.h>
+#include <allocator_counter_failures.h>
 #include <test.h>
 #include <test_numbers.h>
 #include "../include/dense.h"
@@ -135,10 +137,38 @@ static size_t check_job(const char *subject, allocator_job_function job) {
   return unit_test_report(subject, result.text, result.is_right);
 }
 
+/**
+ * Create the largest layers that can exist. Nobody has the memory for one, so the first request
+ * fails here: the layer is not too large, and there is no memory.
+ *
+ * @return size_t
+ *   How many checks failed.
+ */
+static size_t check_largest_layers(void) {
+  size_t most_values = (size_t)PTRDIFF_MAX / sizeof(double);
+  const struct dense_shape shapes[] = {
+    {.in_features = most_values, .out_features = 1},
+    {.in_features = 1, .out_features = most_values},
+    {.in_features = most_values / 5, .out_features = 5},
+  };
+  struct allocator_counter *counter = allocator_counter_of_program();
+  size_t right_count = 0;
+  for (size_t i = 0; i < sizeof(shapes) / sizeof(shapes[0]); i++) {
+    struct dense_layer *layer = NULL;
+    allocator_counter_fail_once(counter, 1);
+    enum dense_status status = dense_layer_create(&shapes[i], &layer);
+    allocator_counter_fail_none(counter);
+    right_count += (status == DENSE_NO_MEMORY && layer == NULL) ? 1 : 0;
+    dense_layer_destroy(&layer);
+  }
+  return unit_test_size("dense_layer_create(): the largest layers that aren't too large", right_count, sizeof(shapes) / sizeof(shapes[0]));
+}
+
 /** {@inheritdoc} */
 size_t run_allocation_unit_tests(void) {
   size_t failure_count = check_job("dense_layer_create()", create_layer);
   failure_count += check_job("dense_layer_create_drawn()", create_drawn_layer);
   failure_count += check_job("dense_layer_create() and all passes", run_passes);
+  failure_count += check_largest_layers();
   return failure_count;
 }
