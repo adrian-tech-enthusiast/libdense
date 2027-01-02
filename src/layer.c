@@ -25,6 +25,7 @@
 #include <stdint.h>
 #include <allocator.h>
 #include <allocator_arrays.h>
+#include <allocator_size.h>
 #include <num.h>
 #include <parameter.h>
 #include <prng.h>
@@ -38,9 +39,10 @@
 _Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdense needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
 
 /**
- * The most numbers that an array can have.
+ * The most numbers that an array can have. Each pass asks for its rows, so their limit is
+ * calculated once, when the layer is made.
  */
-#define MOST_VALUES (SIZE_MAX / sizeof(double))
+#define MOST_VALUES ((size_t)PTRDIFF_MAX / sizeof(double))
 
 /**
  * How many arrays a layer has.
@@ -68,9 +70,8 @@ static enum dense_status check_shape(const struct dense_shape *shape) {
   if (shape->in_features == 0 || shape->out_features == 0) {
     return DENSE_BAD_ARGUMENT;
   }
-
-  // It divides, because the product could wrap around.
-  return (shape->in_features <= MOST_VALUES / shape->out_features) ? DENSE_OK : DENSE_TOO_LARGE;
+  size_t weight_count = allocator_size_multiply(shape->in_features, shape->out_features);
+  return allocator_is_possible(weight_count, sizeof(double)) ? DENSE_OK : DENSE_TOO_LARGE;
 }
 
 /**
